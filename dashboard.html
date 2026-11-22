@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel da Estante — Na Minha Estante</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Gerencie sua estante literária, livros favoritos com selo Super Indico, clubes de leitura, perfil e moderação de comentários." />
+
+  <!-- Google Fonts: Playfair Display (editorial) + Plus Jakarta Sans (UI limpa) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+          },
+          colors: {
+            paper: {
+              50: '#FCFBF8',
+              100: '#F7F4EC',
+              200: '#ECE5D5',
+              300: '#DFD4BC',
+            },
+            terracotta: {
+              500: '#C85A32',
+              600: '#B04A24',
+              700: '#8F391A',
+            },
+            forest: {
+              600: '#2D5A43',
+              700: '#234734',
+            }
+          },
+          boxShadow: {
+            'book': '0 14px 28px -8px rgba(32, 24, 16, 0.22), 0 4px 10px -4px rgba(32, 24, 16, 0.12)',
+            'soft': '0 8px 30px rgba(0, 0, 0, 0.06)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- QR Code Generator -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    .book-spine-effect {
+      position: relative;
+      overflow: hidden;
+    }
+    .book-spine-effect::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, rgba(255,255,255,0.22) 0%, rgba(0,0,0,0.08) 4%, rgba(255,255,255,0.12) 7%, rgba(0,0,0,0) 14%);
+      pointer-events: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-up {
+      animation: fadeSlideUp 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-paper-50 text-stone-800 dark:bg-stone-950 dark:text-stone-100 min-h-screen transition-colors duration-200 selection:bg-amber-200 selection:text-stone-900">
+
+  <!-- Barra de Controle Superior Flutuante -->
+  <header class="sticky top-0 z-40 px-3 sm:px-6 pt-3 pb-2 pointer-events-none">
+    <div class="max-w-5xl mx-auto pointer-events-auto">
+      <nav class="bg-white/90 dark:bg-stone-900/90 backdrop-blur-md border border-stone-200/80 dark:border-stone-800 rounded-2xl shadow-soft px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <!-- Marca -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-600 to-terracotta-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <i data-lucide="library" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <span class="font-serif font-bold text-base sm:text-lg tracking-tight truncate block">Na Minha Estante</span>
+            <p class="text-[11px] text-stone-500 dark:text-stone-400 truncate">Painel do Curador</p>
+          </div>
+        </div>
+
+        <!-- Alternância Estante Pública / Painel + Ações -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
+          <div class="inline-flex p-1 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200/60 dark:border-stone-700/60">
+            <button id="btn-view-public" type="button" onclick="switchMainView('public')"
+              class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white">
+              <span>📚</span>
+              <span class="hidden sm:inline">Estante Pública</span>
+              <span class="sm:hidden">Estante</span>
+            </button>
+            <button id="btn-view-admin" type="button" onclick="switchMainView('admin')"
+              class="px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm">
+              <span>⚙️</span>
+              <span class="hidden sm:inline">Minha Estante</span>
+              <span class="sm:hidden">Painel</span>
+            </button>
+          </div>
+
+          <button type="button" onclick="openQrModal()" title="QR Code da Estante"
+            class="px-2.5 sm:px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>📱</span>
+            <span class="hidden md:inline">QR Code</span>
+          </button>
+
+          <button id="btn-header-auth" type="button" onclick="openAuthModal('login')"
+            class="px-2.5 sm:px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-stone-950 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>👤</span>
+            <span class="hidden sm:inline">Entrar / Criar Conta</span>
+            <span class="sm:hidden">Entrar</span>
+          </button>
+
+          <div id="header-user-actions" class="hidden items-center gap-1">
+            <button id="header-user-badge" type="button" onclick="openMyAdminOrShelf()" title="Ver vitrine pública"
+              class="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60 text-xs font-semibold transition flex items-center gap-1.5 max-w-[140px] truncate">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
+              <span id="header-user-badge-text" class="truncate">@conta</span>
+            </button>
+            <button id="btn-header-logout" type="button" onclick="handleAuthLogout()" title="Sair da conta"
+              class="p-2 rounded-xl bg-stone-100 hover:bg-rose-100 dark:bg-stone-800 dark:hover:bg-rose-950/60 text-stone-600 hover:text-rose-700 dark:text-stone-300 dark:hover:text-rose-300 transition">
+              <i data-lucide="log-out" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <button id="btn-theme-toggle" type="button" onclick="toggleTheme()" title="Alternar modo escuro / claro"
+            class="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 transition">
+            <i data-lucide="moon" id="theme-icon-moon" class="w-4 h-4"></i>
+            <i data-lucide="sun" id="theme-icon-sun" class="w-4 h-4 hidden"></i>
+          </button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Container Principal -->
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 pb-20 pt-4">
+
+    <!-- =========================================================
+         PORTÃO DE ACESSO (QUANDO DESLOGADO EM /dashboard)
+         ========================================================= -->
+    <section id="dashboard-auth-gate" class="max-w-xl mx-auto py-6 animate-fade-up">
+      <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-6 sm:p-8 shadow-soft space-y-5">
+        <div class="text-center space-y-2">
+          <div class="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center text-2xl mx-auto shadow-xs">
+            📚
+          </div>
+          <h1 class="font-serif text-2xl font-bold text-stone-900 dark:text-white">Acesse sua Estante Pessoal</h1>
+          <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+            Entre com Google ou com seu e-mail para adicionar livros, destacar obras com <strong>🏆 Super Indico</strong> e gerenciar seus clubes.
+          </p>
+        </div>
+
+        <!-- Continuar com o Google -->
+        <button id="btn-google-oauth" type="button" onclick="handleGoogleOAuthLogin()"
+          class="w-full px-4 py-3 rounded-xl bg-white hover:bg-stone-50 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-800 dark:text-white border border-stone-300 dark:border-stone-600 text-sm font-semibold shadow-2xs transition flex items-center justify-center gap-2.5">
+          <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/>
+            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+          </svg>
+          <span>Continuar com o Google</span>
+        </button>
+
+        <div class="relative flex items-center py-0.5">
+          <div class="flex-grow border-t border-stone-200 dark:border-stone-800"></div>
+          <span class="shrink mx-3 text-[11px] font-semibold uppercase tracking-wider text-stone-400">ou com seu e-mail</span>
+          <div class="flex-grow border-t border-stone-200 dark:border-stone-800"></div>
+        </div>
+
+        <!-- Abas Entrar / Criar Conta -->
+        <div class="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-stone-800 border border-stone-200/70 dark:border-stone-700/70">
+          <button type="button" data-auth-tab="login" onclick="switchAuthTab('login')"
+            class="auth-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm">
+            Entrar
+          </button>
+          <button type="button" data-auth-tab="signup" onclick="switchAuthTab('signup')"
+            class="auth-tab px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white">
+            Criar Minha Estante
+          </button>
+        </div>
+
+        <!-- Formulário de Login -->
+        <form id="auth-login-form" onsubmit="handleAuthLogin(event)" class="space-y-4">
+          <div>
+            <label for="login-identifier" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">E-mail ou @username *</label>
+            <input id="login-identifier" type="text" required placeholder="seu@email.com ou @usuario"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          </div>
+
+          <div>
+            <label for="login-password" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Senha *</label>
+            <input id="login-password" type="password" required placeholder="••••••••"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          </div>
+
+          <button id="btn-auth-login-submit" type="submit"
+            class="w-full px-5 py-2.5 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            <span>Entrar no Painel</span>
+          </button>
+        </form>
+
+        <!-- Formulário de Cadastro -->
+        <form id="auth-signup-form" onsubmit="handleAuthSignup(event)" class="hidden space-y-3.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="signup-name" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Nome de Exibição *</label>
+              <input id="signup-name" type="text" required placeholder="Ex: João Silva"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+            <div>
+              <label for="signup-username" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Seu @username *</label>
+              <input id="signup-username" type="text" required placeholder="joaosilva"
+                oninput="updateSignupUsernamePreview(this.value)"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+          </div>
+
+          <div class="px-3 py-2 rounded-xl bg-paper-100 dark:bg-stone-800/80 border border-paper-200 dark:border-stone-700 text-[11px] text-stone-600 dark:text-stone-300">
+            Link da sua estante: <code id="signup-url-preview" class="font-mono font-semibold text-amber-800 dark:text-amber-300">/seunome</code>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label for="signup-email" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">E-mail *</label>
+              <input id="signup-email" type="email" required placeholder="voce@email.com"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+            <div>
+              <label for="signup-password" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Senha * (mín. 6)</label>
+              <input id="signup-password" type="password" required minlength="6" placeholder="Mínimo 6 caracteres"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+          </div>
+
+          <div>
+            <label for="signup-bio" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Bio curta (opcional)</label>
+            <textarea id="signup-bio" rows="2" placeholder="Conte seus gêneros literários favoritos..."
+              class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40"></textarea>
+          </div>
+
+          <div>
+            <label for="signup-instagram" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Link do Instagram (opcional)</label>
+            <input id="signup-instagram" type="url" placeholder="https://instagram.com/seuusuario"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+          </div>
+
+          <div>
+            <label for="signup-reading-setup" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Como você prefere ler? (opcional)</label>
+            <select id="signup-reading-setup"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+              <option value="">Escolher depois</option>
+              <option value="kindle_paperwhite">📱 Kindle Paperwhite</option>
+              <option value="kindle_11">📱 Kindle 11ª Geração</option>
+              <option value="physical_and_kindle">📖 Livro Físico &amp; Kindle</option>
+              <option value="kindle_unlimited">♾️ Assinante Kindle Unlimited</option>
+              <option value="audible">🎧 Audiobooks (Audible)</option>
+              <option value="physical">📚 Livros Físicos</option>
+            </select>
+          </div>
+
+          <button id="btn-auth-signup-submit" type="submit"
+            class="w-full px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>Criar Conta e Abrir Minha Estante</span>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         PAINEL ADMINISTRATIVO PRIVADO (/dashboard)
+         ========================================================= -->
+    <section id="view-admin" class="hidden space-y-6 animate-fade-up">
+
+      <!-- Cabeçalho do Admin + Sub-abas -->
+      <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-soft space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+                Painel da Minha Estante
+              </span>
+              <span id="admin-current-account-label" class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60"></span>
+            </div>
+            <h1 class="font-serif text-2xl font-bold text-stone-900 dark:text-white mt-0.5">Gerencie seus Livros, Perfil &amp; Moderação</h1>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button type="button" onclick="switchMainView('public')"
+              class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-xs sm:text-sm font-semibold transition">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+              <span>Visualizar Estante Pública</span>
+            </button>
+            <button type="button" onclick="handleAuthLogout()"
+              class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-semibold transition">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>Sair da Conta</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Sub-abas do Admin -->
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-stone-100 dark:border-stone-800">
+          <button type="button" data-admin-tab="add" onclick="switchAdminTab('add')"
+            class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="search" class="w-4 h-4"></i>
+            <span>Buscar Livros &amp; Adicionar</span>
+          </button>
+          <button type="button" data-admin-tab="catalog" onclick="switchAdminTab('catalog')"
+            class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+            <span>Gerenciar Acervo (<span id="admin-books-count">0</span>)</span>
+          </button>
+          <button type="button" data-admin-tab="profile" onclick="switchAdminTab('profile')"
+            class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="user-cog" class="w-4 h-4"></i>
+            <span>Perfil, Clubes &amp; Moderação</span>
+          </button>
+          <button type="button" data-admin-tab="database" onclick="switchAdminTab('database')"
+            class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <i data-lucide="cloud" class="w-4 h-4"></i>
+            <span>Nuvem &amp; Backup</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 1: Buscar Livros & Capas da Amazon + Adicionar/Editar Livro -->
+      <div id="admin-panel-add" class="admin-panel space-y-6">
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="font-serif text-lg sm:text-xl font-bold flex items-center gap-2">
+                <span>🔎</span> Buscar Livro &amp; Capas da Amazon
+              </h2>
+              <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Busque por título, autor, ISBN, ASIN ou cole o link de um livro na Amazon (<code class="text-[11px]">amazon.com.br</code>) para importar capa em alta definição e sinopse.</p>
+            </div>
+            <span class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 w-fit shrink-0">
+              Amazon + Editoras BR + Catálogos
+            </span>
+          </div>
+
+          <form onsubmit="handleGoogleBooksSearch(event)" class="flex flex-col sm:flex-row gap-2.5">
+            <div class="relative flex-1">
+              <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+              <input id="google-books-query" type="text" required
+                placeholder="Ex: Duna, Torto Arado, 9788535932966 ou https://www.amazon.com.br/.../dp/..."
+                class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500" />
+            </div>
+            <button id="btn-google-search" type="submit"
+              class="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2 shrink-0">
+              <i data-lucide="search" class="w-4 h-4"></i>
+              <span>Buscar Livros</span>
+            </button>
+          </form>
+
+          <div id="google-books-status" class="hidden text-sm text-stone-500 dark:text-stone-400 py-2"></div>
+          <div id="google-books-results" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Formulário de Cadastro / Edição de Livro -->
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm">
+          <div class="flex items-center justify-between gap-3 mb-5">
+            <div>
+              <h2 id="book-form-heading" class="font-serif text-lg sm:text-xl font-bold">Adicionar Livro à Estante</h2>
+              <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Importe pela busca acima, cole um link da Amazon no campo da capa ou preencha manualmente.</p>
+            </div>
+            <button id="btn-cancel-edit" type="button" onclick="resetBookForm()"
+              class="hidden px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-xs font-semibold transition">
+              Cancelar Edição
+            </button>
+          </div>
+
+          <form id="book-form" onsubmit="handleSaveBook(event)" class="space-y-4">
+            <input type="hidden" id="book-id" value="" />
+            <input type="hidden" id="book-isbn" value="" />
+
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-5">
+              <!-- Preview da Capa -->
+              <div class="md:col-span-3 flex flex-col items-center gap-2">
+                <div class="w-32 h-48 rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 shadow-book book-spine-effect flex items-center justify-center">
+                  <img id="book-cover-preview" src="" alt="Preview da capa" class="w-full h-full object-cover hidden" />
+                  <div id="book-cover-placeholder" class="text-center p-3 text-xs text-stone-400">
+                    <i data-lucide="image" class="w-6 h-6 mx-auto mb-1 opacity-60"></i>
+                    Preview da capa
+                  </div>
+                </div>
+                <span class="text-[11px] text-stone-400 text-center">Proporção ideal 2:3</span>
+              </div>
+
+              <!-- Campos Principais -->
+              <div class="md:col-span-9 space-y-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label for="book-title" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Título do Livro *</label>
+                    <input id="book-title" type="text" required placeholder="Ex: Tudo é Rio"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+                  </div>
+                  <div>
+                    <label for="book-author" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Autor(a) *</label>
+                    <input id="book-author" type="text" required placeholder="Ex: Carla Madeira"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+                  </div>
+                </div>
+
+                <div>
+                  <label for="book-cover" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">URL da Capa (ou cole um link da Amazon)</label>
+                  <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="book-cover" type="url" placeholder="https://... ou link da amazon.com.br"
+                      oninput="handleBookCoverInput(this.value)"
+                      class="flex-1 px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+                    <button id="btn-fetch-amazon-covers" type="button" onclick="handleFetchCoverGalleryForForm()"
+                      class="shrink-0 px-3.5 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/70 text-amber-900 dark:text-amber-200 border border-amber-300/80 dark:border-amber-700/60 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                      <span>🖼️</span>
+                      <span>Buscar Capas na Amazon</span>
+                    </button>
+                  </div>
+                  <div id="book-cover-gallery" class="hidden mt-2.5 p-3 rounded-2xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200/80 dark:border-stone-700/80 space-y-2"></div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label for="book-shelf" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Prateleira *</label>
+                    <select id="book-shelf" onchange="toggleBookShelfFields()"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+                      <option value="reading">📖 Lendo Agora</option>
+                      <option value="read">⭐ Já Lidos &amp; Recomendados</option>
+                      <option value="wishlist">🎯 Quero Ler</option>
+                    </select>
+                  </div>
+
+                  <div id="field-rating-wrapper">
+                    <label for="book-rating" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Nota (1 a 5 estrelas)</label>
+                    <select id="book-rating"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+                      <option value="5">⭐⭐⭐⭐⭐ (5)</option>
+                      <option value="4">⭐⭐⭐⭐ (4)</option>
+                      <option value="3">⭐⭐⭐ (3)</option>
+                      <option value="2">⭐⭐ (2)</option>
+                      <option value="1">⭐ (1)</option>
+                      <option value="0">Sem nota ainda</option>
+                    </select>
+                  </div>
+
+                  <div id="field-progress-wrapper">
+                    <label for="book-progress" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">
+                      Progresso: <span id="book-progress-value" class="font-bold text-amber-600">50%</span>
+                    </label>
+                    <input id="book-progress" type="range" min="0" max="100" value="50"
+                      oninput="document.getElementById('book-progress-value').textContent = this.value + '%'"
+                      class="w-full accent-amber-600 mt-2" />
+                  </div>
+                </div>
+
+                <!-- Selo Manual 🏆 Super Indico -->
+                <label for="book-super-indico"
+                  class="flex items-start gap-3 p-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 cursor-pointer hover:bg-amber-100/60 dark:hover:bg-amber-950/50 transition">
+                  <input id="book-super-indico" type="checkbox"
+                    class="mt-0.5 w-4 h-4 rounded accent-amber-600 shrink-0" />
+                  <div class="text-xs sm:text-sm leading-snug">
+                    <span class="font-bold text-stone-900 dark:text-white flex items-center gap-1.5">
+                      <span>🏆 Marcar como Super Indico</span>
+                    </span>
+                    <span class="block text-[11px] text-stone-600 dark:text-stone-300 mt-0.5">
+                      Destaca este livro manualmente com o selo dourado de leitura imperdível na sua vitrine pública.
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label for="book-synopsis" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Sinopse</label>
+              <textarea id="book-synopsis" rows="3" placeholder="Resumo da obra..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40"></textarea>
+            </div>
+
+            <div>
+              <label for="book-review" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Sua Resenha / Impressões Pessoais</label>
+              <textarea id="book-review" rows="3" placeholder="O que você achou do livro? Por que recomenda?"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40"></textarea>
+            </div>
+
+            <div class="pt-2 flex flex-wrap items-center justify-end gap-3">
+              <button type="button" onclick="resetBookForm()"
+                class="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-sm font-semibold transition">
+                Limpar Formulário
+              </button>
+              <button type="submit"
+                class="px-6 py-2.5 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2">
+                <i data-lucide="save" class="w-4 h-4"></i>
+                <span id="book-form-submit-label">Salvar na Estante</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 2: Gerenciar Meu Acervo -->
+      <div id="admin-panel-catalog" class="admin-panel hidden bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-serif text-xl font-bold">Gerenciar Meu Acervo</h2>
+            <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Destaque seus livros com 🏆 Super Indico, mude de prateleira ou edite resenhas.</p>
+          </div>
+          <button type="button" onclick="switchAdminTab('add')"
+            class="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold transition flex items-center gap-1.5 w-fit">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Novo Livro</span>
+          </button>
+        </div>
+
+        <div id="admin-catalog-list" class="divide-y divide-stone-100 dark:divide-stone-800"></div>
+      </div>
+
+      <!-- SUB-ABA 3: Perfil, Clubes & Moderação -->
+      <div id="admin-panel-profile" class="admin-panel hidden space-y-6">
+        <form onsubmit="handleSaveProfile(event)" class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div>
+            <h2 class="font-serif text-xl font-bold">Perfil Público da Estante</h2>
+            <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Personalize seu nome, @username, foto e preferências de moderação da comunidade.</p>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="cfg-name" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Nome de Exibição *</label>
+              <input id="cfg-name" type="text" required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+            <div>
+              <label for="cfg-username" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Seu @ / Rota da Estante *</label>
+              <input id="cfg-username" type="text" required placeholder="oseunome"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+          </div>
+
+          <div>
+            <label for="cfg-bio" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Bio Curta</label>
+            <textarea id="cfg-bio" rows="2"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="space-y-2">
+              <label for="cfg-avatar" class="block text-xs font-semibold text-stone-600 dark:text-stone-300">Foto de Perfil (Upload ou URL)</label>
+              <div class="flex items-center gap-3">
+                <img id="cfg-avatar-preview" src="" alt="Preview da foto de perfil"
+                  class="w-12 h-12 rounded-full object-cover ring-2 ring-paper-200 dark:ring-stone-700 bg-stone-200 dark:bg-stone-800 shrink-0" />
+                <div class="flex-1 min-w-0 space-y-1.5">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <label for="cfg-avatar-file"
+                      class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-semibold transition">
+                      <span>📷</span>
+                      <span>Escolher Foto do Aparelho</span>
+                    </label>
+                    <input id="cfg-avatar-file" type="file" accept="image/*" class="hidden" onchange="handleAvatarFileUpload(event)" />
+                  </div>
+                  <input id="cfg-avatar" type="text" placeholder="Ou cole uma URL https://..."
+                    oninput="updateProfileAvatarPreview(this.value)"
+                    class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label for="cfg-instagram" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Link do Instagram</label>
+              <input id="cfg-instagram" type="url" placeholder="https://instagram.com/seuusuario"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+            </div>
+          </div>
+
+          <div>
+            <label for="cfg-reading-setup" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">📱 Meu Estilo / Setup de Leitura (Selo opcional no Perfil)</label>
+            <select id="cfg-reading-setup"
+              class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40">
+              <option value="">Não exibir selo no perfil</option>
+              <option value="kindle_paperwhite">📱 Meu Setup: Kindle Paperwhite</option>
+              <option value="kindle_11">📱 Meu Setup: Kindle 11ª Geração</option>
+              <option value="physical_and_kindle">📖 Leio em Livro Físico &amp; Kindle</option>
+              <option value="kindle_unlimited">♾️ Assinante Kindle Unlimited</option>
+              <option value="audible">🎧 Ouço Audiobooks (Audible)</option>
+              <option value="physical">📚 Fã de Livros Físicos</option>
+            </select>
+          </div>
+
+          <!-- Controle de Comentários pelo Dono da Estante -->
+          <label for="cfg-comments-disabled"
+            class="flex items-start gap-3 p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/70 border border-stone-200 dark:border-stone-700 cursor-pointer hover:bg-stone-100/70 dark:hover:bg-stone-800 transition">
+            <input id="cfg-comments-disabled" type="checkbox"
+              class="mt-0.5 w-4 h-4 rounded accent-amber-600 shrink-0" />
+            <div class="text-xs sm:text-sm leading-snug">
+              <span class="font-bold text-stone-900 dark:text-white">🔒 Pausar comentários de visitantes na minha estante</span>
+              <span class="block text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                Quando marcado, novos comentários ficam suspensos nos livros da sua página pública até você reativar.
+              </span>
+            </div>
+          </label>
+
+          <div class="flex justify-end">
+            <button type="submit"
+              class="px-6 py-2.5 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-sm font-semibold shadow-sm transition flex items-center gap-2">
+              <i data-lucide="save" class="w-4 h-4"></i>
+              <span>Salvar Perfil</span>
+            </button>
+          </div>
+        </form>
+
+        <!-- Gestão de Clubes de Leitura -->
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div>
+            <h2 class="font-serif text-xl font-bold">Gestão de Clubes que Participo</h2>
+            <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Adicione ou remova os selos visuais exibidos no topo da sua estante.</p>
+          </div>
+
+          <form onsubmit="handleAddClub(event)" class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-2">
+              <label for="club-emoji" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Emoji</label>
+              <input id="club-emoji" type="text" maxlength="4" value="📚" required
+                class="w-full px-3 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-center text-base" />
+            </div>
+            <div class="sm:col-span-5">
+              <label for="club-name" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Nome do Clube *</label>
+              <input id="club-name" type="text" required placeholder="Ex: Clube Leia Mulheres"
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="club-tag" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Categoria ou Link (opcional)</label>
+              <input id="club-tag" type="text" placeholder="Ex: Mensal ou https://..."
+                class="w-full px-3.5 py-2.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-2 flex items-end">
+              <button type="submit"
+                class="w-full px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition">
+                Adicionar
+              </button>
+            </div>
+          </form>
+
+          <div id="admin-clubs-list" class="flex flex-wrap gap-2.5 pt-2"></div>
+        </div>
+
+        <!-- Moderação de Visitantes Bloqueados -->
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div>
+            <h2 class="font-serif text-xl font-bold flex items-center gap-2">
+              <span>🛡️</span> Moderação &amp; Visitantes Bloqueados
+            </h2>
+            <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+              Você pode bloquear qualquer visitante diretamente nos comentários de um livro. Os comentários dessas contas ficam ocultos na sua estante.
+            </p>
+          </div>
+          <div id="admin-blocked-users-list" class="flex flex-wrap gap-2"></div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 4: Sincronização na Nuvem & Backup JSON -->
+      <div id="admin-panel-database" class="admin-panel hidden space-y-6">
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 class="font-serif text-xl font-bold flex items-center gap-2">
+                <span>☁️</span> Sincronização na Nuvem
+              </h2>
+              <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+                Seus livros, resenhas, selo Super Indico e comentários ficam salvos automaticamente para acesso em qualquer dispositivo.
+              </p>
+            </div>
+            <span id="db-connection-badge" class="text-xs font-semibold px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 w-fit">
+              Sincronização em Nuvem Ativa
+            </span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" onclick="syncAllToSupabase()"
+              class="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold transition flex items-center gap-2">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Sincronizar Minha Estante Agora</span>
+            </button>
+            <button type="button" onclick="pullFromSupabase()"
+              class="px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-sm font-semibold transition flex items-center gap-2">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Recarregar Dados da Nuvem</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Backup JSON -->
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div>
+            <h2 class="font-serif text-xl font-bold">Backup Pessoal (JSON)</h2>
+            <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">Exporte sua estante em arquivo JSON para guardar uma cópia ou importe um arquivo salvo anteriormente.</p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="button" onclick="exportBackupJson()"
+              class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-stone-200 text-white dark:text-stone-900 text-sm font-semibold transition flex items-center gap-2">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>Exportar Backup JSON</span>
+            </button>
+
+            <label class="cursor-pointer px-4 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-sm font-semibold transition flex items-center gap-2">
+              <i data-lucide="upload" class="w-4 h-4"></i>
+              <span>Importar Backup JSON</span>
+              <input type="file" accept="application/json,.json" class="hidden" onchange="importBackupJson(event)" />
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL DE QR CODE & COMPARTILHAMENTO -->
+  <div id="qr-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-stone-950/70 backdrop-blur-sm" onclick="handleBackdropClick(event, 'qr-modal')">
+    <div class="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-3xl shadow-2xl max-w-md w-full p-6 text-center space-y-5 animate-fade-up">
+      <div class="flex items-center justify-between">
+        <h2 id="qr-modal-title" class="font-serif text-xl font-bold">Compartilhar Minha Estante</h2>
+        <button type="button" onclick="closeQrModal()" class="p-2 rounded-xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-500 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+        Coloque o link abaixo na bio do seu Instagram ou salve o QR Code para divulgar nos Stories e marcadores de página.
+      </p>
+
+      <div id="qr-code-container" class="mx-auto w-52 h-52 p-3 bg-white rounded-2xl border border-stone-200 shadow-inner flex items-center justify-center"></div>
+
+      <div class="space-y-2 text-left">
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-stone-400">Link personalizado da estante</label>
+        <div class="flex items-center gap-2">
+          <input id="share-url-input" type="text" readonly
+            class="flex-1 px-3 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs font-mono text-stone-700 dark:text-stone-200" />
+          <button type="button" onclick="copyShareUrl()"
+            class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition flex items-center gap-1.5 shrink-0">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>Copiar</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-center gap-2.5 pt-1">
+        <button type="button" onclick="downloadQrSvg()"
+          class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-xs font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>Baixar QR Code (SVG)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Notificação -->
+  <div id="toast" class="fixed bottom-5 right-5 z-[60] hidden max-w-sm px-4 py-3 rounded-2xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-sm font-medium shadow-xl flex items-center gap-2.5 animate-fade-up">
+    <span id="toast-icon">✅</span>
+    <span id="toast-message"></span>
+  </div>
+
+  <!-- Lógica da Aplicação -->
+  <script src="app.js"></script>
+</body>
+</html>

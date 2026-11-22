@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/dashboard",
+      "destination": "/dashboard.html"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/",
+      "destination": "/api/render-shelf"
+    },
+    {
+      "source": "/:username([a-zA-Z0-9_-]{2,40})",
+      "destination": "/api/render-shelf?u=:username"
+    }
+  ]
+}

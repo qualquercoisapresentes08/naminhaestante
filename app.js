@@ -5,6 +5,8 @@
 const PLATFORM_AMAZON_TAG = 'qualquercoi05-20';
 const DEFAULT_SUPABASE_URL = 'https://mumlpwouvzqeqlfbibpi.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_mLzmCf4JY9TlpJTuJG5TBA_AALiuuka';
+// Lista global de @handles suspensos pela plataforma (moderação de nível plataforma)
+const PLATFORM_BANNED_HANDLES = [];
 
 const STORAGE_KEY = 'nme_state_v1';
 const AUTH_KEY = 'nme_auth_v1';
@@ -270,6 +272,7 @@ function createDemoAccount() {
         shelf: 'reading',
         rating: 0,
         progress: 68,
+        superIndico: true,
         synopsis: 'Com uma narrativa madura, precisa e ao mesmo tempo delicada e poética, Carla Madeira costura a história de Dalva e Venâncio, um casal cuja vida é transformada por uma perda trágica e pela chegada de Lucy, a mulher mais desejada da cidade.',
         review: 'Estou em 68% e completamente impactada pela escrita poética da Carla Madeira. Cada capítulo parece um soco bonito e visceral — leitura obrigatória do nosso clube este mês.',
         isbn: '9786555871784',
@@ -387,6 +390,7 @@ function createDefaultCommunityAccounts() {
         shelf: 'read',
         rating: 5,
         progress: 100,
+        superIndico: true,
         synopsis: 'O diário real de Carolina Maria de Jesus retratando com lucidez, poesia e força a rotina na favela do Canindé, em São Paulo, na década de 1950.',
         review: 'Clássico indispensável da literatura brasileira. Leitura forte, poética e necessária para todo leitor.',
         isbn: '9788508171279',
@@ -435,6 +439,7 @@ function createDefaultCommunityAccounts() {
         shelf: 'reading',
         rating: 0,
         progress: 75,
+        superIndico: true,
         synopsis: 'Em Arrakis, o planeta desértico que guarda a especiaria mais valiosa do universo, Paul Atreides assume seu destino entre intrigas políticas e profecias.',
         review: 'Construção de mundo absurda! A mistura de ecologia, política e ficção científica continua atual décadas depois.',
         isbn: '9788576573135',
@@ -496,6 +501,7 @@ function createDefaultCommunityAccounts() {
         shelf: 'reading',
         rating: 0,
         progress: 45,
+        superIndico: true,
         synopsis: 'Alicia Berenson atira cinco vezes no rosto do marido e nunca mais pronuncia uma única palavra. Um psicoterapeuta fica obcecado em fazê-la falar.',
         review: 'Suspense psicológico viciante! Cada sessão de terapia traz uma pista nova e deixa impossível largar antes de dormir.',
         isbn: '9788501116437',
@@ -1545,6 +1551,18 @@ function normalizeUsername(raw) {
     .replace(/[^a-z0-9._-]/g, '');
 }
 
+function normalizeHandle(raw) {
+  return normalizeUsername(raw);
+}
+
+function isHandleBlockedOnShelf(rawHandle, profile = appState?.profile) {
+  const clean = normalizeHandle(rawHandle);
+  if (!clean) return false;
+  if (PLATFORM_BANNED_HANDLES.map(normalizeHandle).includes(clean)) return true;
+  const blocked = Array.isArray(profile?.blockedUsers) ? profile.blockedUsers : [];
+  return blocked.map(normalizeHandle).includes(clean);
+}
+
 function sanitizeProfile(profile = {}, fallback = {}) {
   const username = normalizeUsername(profile.username || fallback.username || 'oseunome') || 'oseunome';
   const rawFollowing = Array.isArray(profile.following)
@@ -1555,6 +1573,15 @@ function sanitizeProfile(profile = {}, fallback = {}) {
       .map((u) => normalizeUsername(u))
       .filter((u) => u && u !== username)
   )];
+  const rawBlocked = Array.isArray(profile.blockedUsers)
+    ? profile.blockedUsers
+    : (Array.isArray(fallback.blockedUsers) ? fallback.blockedUsers : []);
+  const blockedUsers = [...new Set(
+    rawBlocked
+      .map((u) => normalizeHandle(u))
+      .filter((u) => u && u !== username)
+  )];
+  const commentsDisabled = Boolean(profile.commentsDisabled ?? fallback.commentsDisabled ?? false);
   const readingSetup = sanitizeReadingSetupKey(profile.readingSetup ?? fallback.readingSetup ?? '');
 
   return {
@@ -1564,7 +1591,9 @@ function sanitizeProfile(profile = {}, fallback = {}) {
     avatarUrl: String(profile.avatarUrl ?? fallback.avatarUrl ?? ''),
     instagramUrl: String(profile.instagramUrl ?? fallback.instagramUrl ?? ''),
     readingSetup,
-    following
+    following,
+    blockedUsers,
+    commentsDisabled
   };
 }
 
@@ -1588,11 +1617,23 @@ function sanitizeBook(book = {}) {
     shelf: ['reading', 'read', 'wishlist'].includes(book.shelf) ? book.shelf : 'wishlist',
     rating: Math.max(0, Math.min(5, Number(book.rating) || 0)),
     progress: Math.max(0, Math.min(100, Number(book.progress) || 0)),
+    superIndico: Boolean(book.superIndico),
     synopsis: String(book.synopsis || ''),
     review: String(book.review || ''),
     isbn: String(book.isbn || ''),
     createdAt: book.createdAt || new Date().toISOString()
   };
+}
+
+function applySuperIndicoFlagToBooks(books = [], superIndicoIds = []) {
+  const idSet = new Set(Array.isArray(superIndicoIds) ? superIndicoIds.map(String) : []);
+  return (Array.isArray(books) ? books : []).map((b) => {
+    const clean = sanitizeBook(b);
+    if (idSet.has(String(clean.id))) {
+      clean.superIndico = true;
+    }
+    return clean;
+  });
 }
 
 function renderStars(rating, sizeClass = 'w-4 h-4') {
@@ -1685,7 +1726,9 @@ function loadAccountIntoWorkingState(account) {
   const unpacked = unpackClubsAndAccountMeta(account.clubs || []);
   const profile = sanitizeProfile(account.profile, {
     following: unpacked.following,
-    readingSetup: unpacked.readingSetup
+    readingSetup: unpacked.readingSetup,
+    blockedUsers: unpacked.blockedUsers,
+    commentsDisabled: unpacked.commentsDisabled
   });
   if (unpacked.following.length > 0 && profile.following.length === 0) {
     profile.following = unpacked.following;
@@ -1695,7 +1738,7 @@ function loadAccountIntoWorkingState(account) {
   }
   appState.profile = { ...profile };
   appState.clubs = unpacked.clubs.map((c) => ({ ...c }));
-  appState.books = Array.isArray(account.books) ? account.books.map((b) => sanitizeBook(b)) : [];
+  appState.books = applySuperIndicoFlagToBooks(account.books || [], unpacked.superIndicoIds);
   appState.activePublicUsername = profile.username;
 }
 
@@ -1708,6 +1751,12 @@ function commitWorkingStateToOwnerAccount() {
   const mergedProfileInput = {
     ...appState.profile,
     readingSetup: appState.profile?.readingSetup ?? account?.profile?.readingSetup ?? '',
+    blockedUsers: Array.isArray(appState.profile?.blockedUsers)
+      ? appState.profile.blockedUsers
+      : (account?.profile?.blockedUsers || []),
+    commentsDisabled: typeof appState.profile?.commentsDisabled === 'boolean'
+      ? appState.profile.commentsDisabled
+      : Boolean(account?.profile?.commentsDisabled),
     following: Array.isArray(appState.profile?.following) && appState.profile.following.length > 0
       ? appState.profile.following
       : existingFollowing
@@ -1748,7 +1797,9 @@ function loadState() {
           const unpacked = unpackClubsAndAccountMeta(acc.clubs || []);
           const prof = sanitizeProfile(acc.profile, {
             following: unpacked.following,
-            readingSetup: unpacked.readingSetup
+            readingSetup: unpacked.readingSetup,
+            blockedUsers: unpacked.blockedUsers,
+            commentsDisabled: unpacked.commentsDisabled
           });
           return {
             userId: acc.userId || generateId('usr'),
@@ -1757,7 +1808,7 @@ function loadState() {
             passwordHash: acc.passwordHash || unpacked.passwordHash || '',
             profile: prof,
             clubs: unpacked.clubs,
-            books: Array.isArray(acc.books) ? acc.books.map(sanitizeBook) : []
+            books: applySuperIndicoFlagToBooks(acc.books || [], unpacked.superIndicoIds)
           };
         });
       } else {
@@ -1780,10 +1831,11 @@ function loadState() {
       const activeUsername = normalizeUsername(parsed.activePublicUsername || parsed.profile?.username) || accounts[0].profile.username;
       const activeAcc = accounts.find((a) => normalizeUsername(a.profile.username) === activeUsername) || accounts[0];
 
+      // Em produção, trava as credenciais globais do projeto para evitar desconexão acidental pelo localStorage
       const savedSb = parsed.supabase || {};
       const supabaseConfig = {
-        url: String(savedSb.url || DEFAULT_SUPABASE_URL || '').trim(),
-        anonKey: String(savedSb.anonKey || DEFAULT_SUPABASE_ANON_KEY || '').trim()
+        url: String(DEFAULT_SUPABASE_URL || savedSb.url || '').trim(),
+        anonKey: String(DEFAULT_SUPABASE_ANON_KEY || savedSb.anonKey || '').trim()
       };
 
       return {
@@ -1812,10 +1864,15 @@ function saveState(stateToSave = appState) {
   }
 }
 
+function getSupabaseCreds() {
+  const url = String(appState?.supabase?.url || DEFAULT_SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const anonKey = String(appState?.supabase?.anonKey || DEFAULT_SUPABASE_ANON_KEY || '').trim();
+  return { url, anonKey };
+}
+
 function isSupabaseConfigured() {
-  const url = String(appState?.supabase?.url || '').trim().replace(/\/+$/, '');
-  const key = String(appState?.supabase?.anonKey || '').trim();
-  return Boolean(url && key);
+  const { url, anonKey } = getSupabaseCreds();
+  return Boolean(url && anonKey);
 }
 
 async function supabaseAuthRequest(endpoint, body = null, { method = 'POST', token = null } = {}) {
@@ -1917,16 +1974,28 @@ async function supabaseFetch(path, options = {}, retryOn401 = true) {
   return text ? JSON.parse(text) : null;
 }
 
-function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '') {
+function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', books = []) {
   const cleanClubs = (Array.isArray(clubs) ? clubs : []).filter((c) => c && !c._meta);
   const following = Array.isArray(profile?.following)
     ? [...new Set(profile.following.map(normalizeUsername).filter(Boolean))]
     : [];
+  const blockedUsers = Array.isArray(profile?.blockedUsers)
+    ? [...new Set(profile.blockedUsers.map(normalizeHandle).filter(Boolean))]
+    : [];
+  const commentsDisabled = Boolean(profile?.commentsDisabled);
   const readingSetup = sanitizeReadingSetupKey(profile?.readingSetup);
+  const superIndicoIds = [...new Set(
+    (Array.isArray(books) ? books : [])
+      .filter((b) => b && b.superIndico && b.id)
+      .map((b) => String(b.id))
+  )];
   const meta = {
     _meta: 'nme_account_meta',
     following,
     ...(readingSetup ? { readingSetup } : {}),
+    ...(blockedUsers.length > 0 ? { blockedUsers } : {}),
+    ...(commentsDisabled ? { commentsDisabled: true } : {}),
+    ...(superIndicoIds.length > 0 ? { superIndicoIds } : {}),
     ...(passwordHash ? { passwordHash } : {})
   };
   return [...cleanClubs, meta];
@@ -1937,6 +2006,9 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
   const clubs = [];
   let following = [];
   let readingSetup = '';
+  let blockedUsers = [];
+  let commentsDisabled = false;
+  let superIndicoIds = [];
   let passwordHash = '';
 
   for (const item of list) {
@@ -1947,6 +2019,15 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
       if (item.readingSetup) {
         readingSetup = sanitizeReadingSetupKey(item.readingSetup);
       }
+      if (Array.isArray(item.blockedUsers)) {
+        blockedUsers = [...new Set(item.blockedUsers.map((u) => normalizeHandle(u)).filter(Boolean))];
+      }
+      if (typeof item.commentsDisabled === 'boolean') {
+        commentsDisabled = item.commentsDisabled;
+      }
+      if (Array.isArray(item.superIndicoIds)) {
+        superIndicoIds = [...new Set(item.superIndicoIds.map(String).filter(Boolean))];
+      }
       if (item.passwordHash) {
         passwordHash = String(item.passwordHash);
       }
@@ -1955,11 +2036,15 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
     }
   }
 
-  return { clubs, following, readingSetup, passwordHash };
+  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, passwordHash };
 }
 
-function toDbProfile(profile, clubs, userId, email = '', passwordHash = '') {
-  const resolvedHash = passwordHash || findLocalAccountById(userId)?.passwordHash || '';
+function toDbProfile(profile, clubs, userId, email = '', passwordHash = '', books = null) {
+  const ownerAcc = findLocalAccountById(userId);
+  const resolvedHash = passwordHash || ownerAcc?.passwordHash || '';
+  const resolvedBooks = Array.isArray(books)
+    ? books
+    : (ownerAcc?.books || (normalizeUsername(appState?.profile?.username) === normalizeUsername(profile?.username) ? (appState?.books || []) : []));
   return {
     id: userId,
     email: String(email || '').trim().toLowerCase(),
@@ -1968,7 +2053,7 @@ function toDbProfile(profile, clubs, userId, email = '', passwordHash = '') {
     bio: profile.bio || '',
     avatar_url: profile.avatarUrl || '',
     instagram_url: profile.instagramUrl || '',
-    clubs: packClubsWithAccountMeta(clubs, profile, resolvedHash),
+    clubs: packClubsWithAccountMeta(clubs, profile, resolvedHash, resolvedBooks),
     updated_at: new Date().toISOString()
   };
 }
@@ -2044,7 +2129,7 @@ async function syncSpecificProfileInBackground(account) {
       useUserToken: isCurrentOwner,
       headers: { Prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify(
-        toDbProfile(account.profile, account.clubs || [], account.userId, account.email || '', account.passwordHash || '')
+        toDbProfile(account.profile, account.clubs || [], account.userId, account.email || '', account.passwordHash || '', account.books || [])
       )
     });
   } catch (err) {
@@ -2063,7 +2148,7 @@ async function syncProfileInBackground() {
     await supabaseFetch('profile_settings', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates' },
-      body: JSON.stringify(toDbProfile(appState.profile, appState.clubs, authSession.userId, authSession.email || ''))
+      body: JSON.stringify(toDbProfile(appState.profile, appState.clubs, authSession.userId, authSession.email || '', '', appState.books || []))
     });
   } catch (err) {
     console.warn('Falha ao sincronizar perfil no Supabase:', err);
@@ -2155,7 +2240,7 @@ async function syncAccountsToSupabase(accountsList = [], commentsList = []) {
     seenProfileIds.add(acc.userId);
     seenUsernames.add(slug);
 
-    profileRows.push(toDbProfile(acc.profile, acc.clubs || [], acc.userId, acc.email || '', acc.passwordHash || ''));
+    profileRows.push(toDbProfile(acc.profile, acc.clubs || [], acc.userId, acc.email || '', acc.passwordHash || '', acc.books || []));
     for (const book of (acc.books || [])) {
       bookRows.push(toDbBook(sanitizeBook(book), acc.userId));
     }
@@ -2219,7 +2304,7 @@ window.handleSaveSupabaseConfig = async function (event) {
 
 window.syncAllToSupabase = async function () {
   if (!isSupabaseConfigured()) {
-    showToast('Preencha a URL e a Anon Key do Supabase primeiro.', '⚠️');
+    showToast('Serviço de sincronização indisponível no momento.', '⚠️');
     return;
   }
 
@@ -2274,7 +2359,8 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
       const dbAccounts = profiles.map((p) => {
         const unpacked = unpackClubsAndAccountMeta(p.clubs);
         const existingLocal = findLocalAccountById(p.id);
-        const userBooks = booksRows.filter((b) => b.user_id === p.id).map(fromDbBook);
+        const rawUserBooks = booksRows.filter((b) => b.user_id === p.id).map(fromDbBook);
+        const userBooks = applySuperIndicoFlagToBooks(rawUserBooks, unpacked.superIndicoIds);
         return {
           userId: p.id,
           email: p.email || '',
@@ -2287,7 +2373,9 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
             avatarUrl: p.avatar_url,
             instagramUrl: p.instagram_url,
             readingSetup: unpacked.readingSetup,
-            following: unpacked.following
+            following: unpacked.following,
+            blockedUsers: unpacked.blockedUsers,
+            commentsDisabled: unpacked.commentsDisabled
           }),
           clubs: unpacked.clubs,
           books: userBooks
@@ -2357,6 +2445,15 @@ window.copySupabaseSchema = async function () {
 /* ==========================================================================
    AUTENTICAÇÃO MULTI-USUÁRIO (CRIAR CONTA, ENTRAR, SAIR, TROCAR CONTA)
    ========================================================================== */
+function updateDashboardAuthGateUI() {
+  const gate = document.getElementById('dashboard-auth-gate');
+  const adminEl = document.getElementById('view-admin');
+  if (!gate || !adminEl) return;
+  const loggedIn = Boolean(authSession && authSession.userId);
+  gate.classList.toggle('hidden', loggedIn);
+  adminEl.classList.toggle('hidden', !loggedIn);
+}
+
 function updateAuthHeaderUI() {
   const btnAuth = document.getElementById('btn-header-auth');
   const userActions = document.getElementById('header-user-actions');
@@ -2371,8 +2468,7 @@ function updateAuthHeaderUI() {
     }
     if (badgeText) badgeText.textContent = `@${authSession.username || 'conta'}`;
     if (adminAccountLabel) {
-      const modeLabel = authSession.mode === 'supabase' ? 'Supabase' : 'Local';
-      adminAccountLabel.textContent = `@${authSession.username || 'conta'} • ${modeLabel}`;
+      adminAccountLabel.textContent = `@${authSession.username || 'conta'}`;
     }
   } else {
     if (btnAuth) btnAuth.classList.remove('hidden');
@@ -2382,41 +2478,28 @@ function updateAuthHeaderUI() {
     }
     if (adminAccountLabel) adminAccountLabel.textContent = '';
   }
+
+  updateDashboardAuthGateUI();
 }
 
 function renderLocalAccountSwitcher() {
   const section = document.getElementById('auth-local-accounts-section');
   const list = document.getElementById('auth-local-accounts-list');
-  if (!section || !list) return;
-
-  if (isSupabaseConfigured() || !Array.isArray(appState?.accounts) || appState.accounts.length === 0) {
-    section.classList.add('hidden');
-    list.innerHTML = '';
-    return;
-  }
-
-  section.classList.remove('hidden');
-  list.innerHTML = appState.accounts.map((acc) => {
-    const isCurrent = authSession?.userId === acc.userId;
-    const u = acc.profile?.username || 'conta';
-    const bookCount = (acc.books || []).length;
-    return `
-      <button type="button" onclick="switchLocalAccount('${escapeHtml(acc.userId)}')"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-          isCurrent
-            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
-            : 'bg-stone-50 hover:bg-stone-100 dark:bg-stone-800 dark:hover:bg-stone-700 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-200'
-        }">
-        <span>@${escapeHtml(u)}</span>
-        <span class="text-[10px] opacity-70">(${bookCount})</span>
-      </button>
-    `;
-  }).join('');
+  if (section) section.classList.add('hidden');
+  if (list) list.innerHTML = '';
 }
 
 window.openAuthModal = function (tab = 'login') {
   const modal = document.getElementById('auth-modal');
-  if (!modal) return;
+  if (!modal) {
+    const gate = document.getElementById('dashboard-auth-gate');
+    if (gate) {
+      switchAuthTab(tab);
+      gate.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      refreshIcons();
+    }
+    return;
+  }
   switchAuthTab(tab);
   renderLocalAccountSwitcher();
   updateSignupUsernamePreview(document.getElementById('signup-username')?.value || '');
@@ -2452,8 +2535,198 @@ window.switchAuthTab = function (tab) {
 window.updateSignupUsernamePreview = function (raw) {
   const slug = normalizeUsername(raw) || 'seunome';
   const el = document.getElementById('signup-url-preview');
-  if (el) el.textContent = `?u=${slug}`;
+  if (el) el.textContent = isPrettyRoutesEnvironment() ? `/${slug}` : `?u=${slug}`;
 };
+
+function buildGoogleOAuthAuthorizeUrl() {
+  const { url } = getSupabaseCreds();
+  const baseUrl = String(url || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+  let redirectTarget = 'https://naminhaestante.app/dashboard';
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    redirectTarget = isPrettyRoutesEnvironment()
+      ? `${window.location.origin}/dashboard`
+      : `${window.location.origin}${window.location.pathname}`;
+  }
+  return `${baseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTarget)}`;
+}
+
+window.handleGoogleOAuthLogin = function () {
+  if (!isSupabaseConfigured()) {
+    showToast('Login com Google indisponível offline no momento.', '⚠️');
+    return;
+  }
+  const oauthUrl = buildGoogleOAuthAuthorizeUrl();
+  window.location.assign(oauthUrl);
+};
+
+async function resolveAvailableUsername(desiredRaw) {
+  const base = normalizeUsername(desiredRaw) || `leitor${Date.now().toString().slice(-4)}`;
+  let candidate = base.length >= 2 ? base : `leitor${base}`;
+  if (!isSupabaseConfigured()) return candidate;
+
+  for (let i = 0; i < 6; i++) {
+    const slug = i === 0 ? candidate : `${candidate}${Math.floor(10 + Math.random() * 89)}`;
+    const existing = await supabaseFetch(
+      `profile_settings?username=eq.${encodeURIComponent(slug)}&select=id`,
+      { useUserToken: false }
+    ).catch(() => []);
+    if (!Array.isArray(existing) || existing.length === 0) {
+      return slug;
+    }
+  }
+  return `${candidate}${Date.now().toString().slice(-4)}`;
+}
+
+async function handleOAuthCallbackFromUrl() {
+  const rawHash = String(window.location.hash || '');
+  const rawSearch = String(window.location.search || '');
+  const hashClean = rawHash.startsWith('#') ? rawHash.slice(1) : rawHash;
+  const searchClean = rawSearch.startsWith('?') ? rawSearch.slice(1) : rawSearch;
+
+  const hashParams = new URLSearchParams(hashClean);
+  const queryParams = new URLSearchParams(searchClean);
+
+  const errorDesc = hashParams.get('error_description') || queryParams.get('error_description') || '';
+  if (errorDesc) {
+    showToast(`Falha no login Google: ${errorDesc}`, '❌');
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_) {}
+    return false;
+  }
+
+  const accessToken = hashParams.get('access_token') || '';
+  const refreshToken = hashParams.get('refresh_token') || null;
+  if (!accessToken || !isSupabaseConfigured()) return false;
+
+  try {
+    const { url, anonKey } = getSupabaseCreds();
+    const userRes = await fetch(`${url}/auth/v1/user`, {
+      method: 'GET',
+      headers: {
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+    const userData = await userRes.json().catch(() => null);
+    if (!userRes.ok || !userData?.id) {
+      throw new Error(userData?.message || 'Não foi possível validar sua conta Google.');
+    }
+
+    const userId = userData.id;
+    const email = String(userData.email || '').trim().toLowerCase();
+    const meta = userData.user_metadata || {};
+
+    const byId = await supabaseFetch(
+      `profile_settings?id=eq.${encodeURIComponent(userId)}&select=*`,
+      { useUserToken: true, explicitToken: accessToken }
+    ).catch(() => []);
+    let profileRow = Array.isArray(byId) && byId[0] ? byId[0] : null;
+
+    if (!profileRow && email) {
+      const byEmail = await supabaseFetch(
+        `profile_settings?email=eq.${encodeURIComponent(email)}&select=*`,
+        { useUserToken: false }
+      ).catch(() => []);
+      if (Array.isArray(byEmail) && byEmail[0]) {
+        profileRow = byEmail[0];
+      }
+    }
+
+    const rowMeta = profileRow ? unpackClubsAndAccountMeta(profileRow.clubs) : null;
+    let profileObj;
+    let clubsArr = [];
+
+    if (profileRow) {
+      profileObj = sanitizeProfile({
+        name: profileRow.name,
+        username: profileRow.username,
+        bio: profileRow.bio,
+        avatarUrl: profileRow.avatar_url || meta.avatar_url || meta.picture || '',
+        instagramUrl: profileRow.instagram_url,
+        readingSetup: rowMeta?.readingSetup || '',
+        following: rowMeta?.following || [],
+        blockedUsers: rowMeta?.blockedUsers || [],
+        commentsDisabled: Boolean(rowMeta?.commentsDisabled)
+      });
+      clubsArr = rowMeta?.clubs || [];
+    } else {
+      const googleName = String(meta.full_name || meta.name || email.split('@')[0] || 'Leitor(a)').trim();
+      const chosenUsername = await resolveAvailableUsername(meta.preferred_username || email.split('@')[0] || googleName);
+      profileObj = sanitizeProfile({
+        name: googleName,
+        username: chosenUsername,
+        bio: '',
+        avatarUrl: safeUrl(meta.avatar_url || meta.picture || '', ''),
+        instagramUrl: '',
+        following: getVisitorFollowing().filter((u) => u && u !== chosenUsername)
+      });
+      await supabaseFetch('profile_settings', {
+        method: 'POST',
+        useUserToken: true,
+        explicitToken: accessToken,
+        headers: { Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify(toDbProfile(profileObj, [], userId, email, '', []))
+      });
+    }
+
+    const remoteBooks = await supabaseFetch(
+      `books?user_id=eq.${encodeURIComponent(userId)}&select=*&order=created_at.desc`,
+      { useUserToken: false }
+    ).catch(() => []);
+    const loadedBooks = applySuperIndicoFlagToBooks(
+      (Array.isArray(remoteBooks) ? remoteBooks : []).map(fromDbBook).map(sanitizeBook),
+      rowMeta?.superIndicoIds
+    );
+
+    const ownerAccount = {
+      userId,
+      email,
+      password: '',
+      passwordHash: rowMeta?.passwordHash || '',
+      profile: profileObj,
+      clubs: clubsArr,
+      books: loadedBooks
+    };
+
+    const ownerIdx = (appState.accounts || []).findIndex(
+      (a) => a.userId === userId || normalizeUsername(a.profile?.username) === profileObj.username
+    );
+    if (ownerIdx !== -1) {
+      appState.accounts[ownerIdx] = ownerAccount;
+    } else {
+      appState.accounts.unshift(ownerAccount);
+    }
+
+    setAuthSession({
+      userId,
+      email,
+      username: profileObj.username,
+      accessToken,
+      refreshToken,
+      mode: 'supabase'
+    });
+
+    loadAccountIntoWorkingState(ownerAccount);
+    saveState();
+    await applyPendingBookCopyAfterAuth();
+
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_) {}
+
+    updateAuthHeaderUI();
+    renderAll();
+    showToast(`Conectado com Google como @${profileObj.username}!`, '🎉');
+    return true;
+  } catch (err) {
+    showToast(`Erro ao finalizar login com Google: ${err.message}`, '❌');
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch (_) {}
+    return false;
+  }
+}
 
 window.switchLocalAccount = async function (userId) {
   const acc = findLocalAccountById(userId);
@@ -2474,6 +2747,11 @@ window.switchLocalAccount = async function (userId) {
   updateAuthHeaderUI();
   renderAll();
   if (pendingAdminAfterAuth || currentMainView === 'admin') {
+    if (!isDashboardPage()) {
+      pendingAdminAfterAuth = false;
+      window.location.href = getDashboardUrl();
+      return;
+    }
     pendingAdminAfterAuth = false;
     switchMainView('admin');
   }
@@ -2583,7 +2861,9 @@ window.handleAuthLogin = async function (event) {
           avatarUrl: profileRow.avatar_url,
           instagramUrl: profileRow.instagram_url,
           readingSetup: rowMeta?.readingSetup || localAcc?.profile?.readingSetup || '',
-          following: rowMeta?.following || localAcc?.profile?.following || []
+          following: rowMeta?.following || localAcc?.profile?.following || [],
+          blockedUsers: rowMeta?.blockedUsers || localAcc?.profile?.blockedUsers || [],
+          commentsDisabled: Boolean(rowMeta?.commentsDisabled ?? localAcc?.profile?.commentsDisabled)
         });
         clubsArr = rowMeta?.clubs || [];
       } else if (localAcc) {
@@ -2594,7 +2874,7 @@ window.handleAuthLogin = async function (event) {
           useUserToken: Boolean(accessToken),
           explicitToken: accessToken || '',
           headers: { Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify(toDbProfile(profileObj, clubsArr, userId, resolvedEmail, computedHash))
+          body: JSON.stringify(toDbProfile(profileObj, clubsArr, userId, resolvedEmail, computedHash, localAcc?.books || []))
         });
       } else {
         const fallbackUsername = normalizeUsername(userMeta?.username || resolvedEmail.split('@')[0]) || `leitor${Date.now().toString().slice(-4)}`;
@@ -2607,7 +2887,7 @@ window.handleAuthLogin = async function (event) {
           useUserToken: Boolean(accessToken),
           explicitToken: accessToken || '',
           headers: { Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify(toDbProfile(profileObj, [], userId, resolvedEmail, computedHash))
+          body: JSON.stringify(toDbProfile(profileObj, [], userId, resolvedEmail, computedHash, []))
         });
       }
 
@@ -2616,9 +2896,10 @@ window.handleAuthLogin = async function (event) {
         { useUserToken: false }
       ).catch(() => []);
 
-      const loadedBooks = Array.isArray(books) && books.length > 0
+      const rawLoadedBooks = Array.isArray(books) && books.length > 0
         ? books.map(fromDbBook).map(sanitizeBook)
         : (localAcc?.books || []).map(sanitizeBook);
+      const loadedBooks = applySuperIndicoFlagToBooks(rawLoadedBooks, rowMeta?.superIndicoIds);
 
       const ownerAccount = {
         userId,
@@ -2662,8 +2943,14 @@ window.handleAuthLogin = async function (event) {
       closeAuthModal();
       updateAuthHeaderUI();
       renderAll();
-      pendingAdminAfterAuth = false;
-      switchMainView('admin');
+      if (isDashboardPage()) {
+        pendingAdminAfterAuth = false;
+        switchMainView('admin');
+      } else if (pendingAdminAfterAuth) {
+        pendingAdminAfterAuth = false;
+        window.location.href = getDashboardUrl();
+        return;
+      }
       showToast(`Bem-vindo(a), @${profileObj.username}!`, '✅');
       return;
     }
@@ -2762,7 +3049,7 @@ window.handleAuthSignup = async function (event) {
         useUserToken: Boolean(token),
         explicitToken: token || '',
         headers: { Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify(toDbProfile(newProfile, [], userId, email, passwordHash))
+        body: JSON.stringify(toDbProfile(newProfile, [], userId, email, passwordHash, []))
       });
 
       const newAccount = {
@@ -2802,8 +3089,14 @@ window.handleAuthSignup = async function (event) {
       closeAuthModal();
       updateAuthHeaderUI();
       renderAll();
-      pendingAdminAfterAuth = false;
-      switchMainView('admin');
+      if (isDashboardPage()) {
+        pendingAdminAfterAuth = false;
+        switchMainView('admin');
+      } else if (pendingAdminAfterAuth) {
+        pendingAdminAfterAuth = false;
+        window.location.href = getDashboardUrl();
+        return;
+      }
       showToast(`Estante @${username} criada na comunidade com sucesso!`, '🎉');
       return;
     }
@@ -2879,38 +3172,84 @@ window.handleAuthLogout = async function () {
   setAuthSession(null);
   pendingAdminAfterAuth = false;
   updateAuthHeaderUI();
-  if (currentMainView === 'admin') {
+  if (!isDashboardPage() && currentMainView === 'admin') {
     switchMainView('public');
   }
   showToast('Você saiu da sua conta.', '👋');
 };
 
 window.openMyAdminOrShelf = function () {
+  if (!isDashboardPage()) {
+    window.location.href = getDashboardUrl();
+    return;
+  }
   if (!authSession) {
     openAuthModal('login');
     return;
   }
-  if (currentMainView === 'admin') {
-    const ownAcc = findLocalAccountById(authSession.userId);
-    if (ownAcc) {
-      loadAccountIntoWorkingState(ownAcc);
-      saveState();
-    }
-    switchMainView('public');
-  } else {
-    switchMainView('admin');
-  }
+  window.location.href = getPublicShelfUrl(authSession.username || appState?.profile?.username || '');
 };
 
 /* ==========================================================================
-   NAVEGAÇÃO, ROTEAMENTO (?u=username), TEMA E RENDERIZAÇÃO PRINCIPAL
+   NAVEGAÇÃO, ROTEAMENTO (/username & /dashboard), TEMA E RENDERIZAÇÃO
    ========================================================================== */
+function isDashboardPage() {
+  const path = String(window.location.pathname || '').toLowerCase();
+  if (path === '/dashboard' || path.endsWith('/dashboard.html')) return true;
+  return Boolean(document.getElementById('view-admin') && !document.getElementById('view-public'));
+}
+
+function isPrettyRoutesEnvironment() {
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') return false;
+  const host = String(window.location.hostname || '').toLowerCase();
+  if (!host || host === 'localhost' || host === '127.0.0.1') return false;
+  const path = String(window.location.pathname || '').toLowerCase();
+  if (path.endsWith('.html')) return false;
+  return true;
+}
+
+function getDashboardUrl() {
+  return isPrettyRoutesEnvironment() ? '/dashboard' : 'dashboard.html';
+}
+
+function getPublicShelfUrl(username) {
+  const slug = normalizeUsername(username);
+  if (isPrettyRoutesEnvironment()) {
+    return slug ? `/${encodeURIComponent(slug)}` : '/';
+  }
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    return slug ? `index.html?u=${encodeURIComponent(slug)}` : 'index.html';
+  }
+  return slug ? `https://naminhaestante.app/${encodeURIComponent(slug)}` : 'https://naminhaestante.app/';
+}
+
 function getRequestedUsernameFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
     const qUser = normalizeUsername(params.get('u'));
     if (qUser) return qUser;
   } catch (_) {}
+
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    const path = String(window.location.pathname || '').replace(/^\/+|\/+$/g, '');
+    if (path) {
+      const firstSeg = path.split('/')[0];
+      const lower = firstSeg.toLowerCase();
+      if (
+        lower &&
+        lower !== 'index.html' &&
+        lower !== 'dashboard' &&
+        lower !== 'dashboard.html' &&
+        lower !== 'api' &&
+        lower !== 'robots.txt' &&
+        lower !== 'sitemap.xml' &&
+        !lower.includes('.')
+      ) {
+        const cleanSeg = normalizeUsername(firstSeg);
+        if (cleanSeg) return cleanSeg;
+      }
+    }
+  }
 
   const hash = String(window.location.hash || '');
   if (hash.startsWith('#/') && hash !== '#/admin' && hash !== '#/login' && hash !== '#/signup') {
@@ -2942,12 +3281,10 @@ function updateSupabaseBadges() {
   const dbBadge = document.getElementById('db-connection-badge');
 
   if (headerPill) {
-    headerPill.innerHTML = connected
-      ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Supabase'
-      : '<span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Local';
+    headerPill.classList.add('hidden');
   }
   if (dbBadge) {
-    dbBadge.textContent = connected ? 'Supabase Conectado' : 'Modo Local (localStorage)';
+    dbBadge.textContent = connected ? 'Sincronização em Nuvem Ativa' : 'Modo Offline';
     dbBadge.className = connected
       ? 'text-xs font-semibold px-3 py-1 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 w-fit'
       : 'text-xs font-semibold px-3 py-1 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300 w-fit';
@@ -2955,34 +3292,48 @@ function updateSupabaseBadges() {
 }
 
 window.switchMainView = function (view) {
-  if (view === 'admin' && !authSession) {
-    pendingAdminAfterAuth = true;
-    openAuthModal('login');
-    showToast('Entre ou crie sua conta para gerenciar sua estante.', '🔐');
+  const wantAdmin = view === 'admin';
+
+  // Separação estrita de rotas entre vitrine pública (index.html) e /dashboard (dashboard.html)
+  if (wantAdmin && !isDashboardPage()) {
+    window.location.href = getDashboardUrl();
+    return;
+  }
+  if (!wantAdmin && isDashboardPage()) {
+    const targetUser = authSession?.username || appState?.profile?.username || '';
+    window.location.href = getPublicShelfUrl(targetUser);
     return;
   }
 
-  currentMainView = view === 'admin' ? 'admin' : 'public';
+  if (wantAdmin && !authSession) {
+    currentMainView = 'admin';
+    updateDashboardAuthGateUI();
+    updateAuthHeaderUI();
+    refreshIcons();
+    return;
+  }
+
+  currentMainView = wantAdmin ? 'admin' : 'public';
   const publicEl = document.getElementById('view-public');
   const adminEl = document.getElementById('view-admin');
   const btnPublic = document.getElementById('btn-view-public');
   const btnAdmin = document.getElementById('btn-view-admin');
 
   if (currentMainView === 'admin') {
-    // Garante que o Painel Admin carregue os dados da conta autenticada
     const ownAccount = findLocalAccountById(authSession.userId);
     if (ownAccount && normalizeUsername(appState.profile?.username) !== normalizeUsername(ownAccount.profile?.username)) {
       loadAccountIntoWorkingState(ownAccount);
       saveState();
     }
 
-    publicEl.classList.add('hidden');
-    adminEl.classList.remove('hidden');
-    btnPublic.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white';
-    btnAdmin.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm';
+    if (publicEl) publicEl.classList.add('hidden');
+    if (adminEl) adminEl.classList.remove('hidden');
+    if (btnPublic) btnPublic.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white';
+    if (btnAdmin) btnAdmin.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm';
     renderAdminCatalog();
     populateAdminProfileForm();
     renderAdminClubs();
+    renderAdminBlockedUsers();
 
     if (pendingBookToImport) {
       const imported = pendingBookToImport;
@@ -2991,10 +3342,10 @@ window.switchMainView = function (view) {
       fillBookFormFromResult(imported);
     }
   } else {
-    adminEl.classList.add('hidden');
-    publicEl.classList.remove('hidden');
-    btnAdmin.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white';
-    btnPublic.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm';
+    if (adminEl) adminEl.classList.add('hidden');
+    if (publicEl) publicEl.classList.remove('hidden');
+    if (btnAdmin) btnAdmin.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white';
+    if (btnPublic) btnPublic.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm';
     renderPublicShelf();
   }
 
@@ -3019,10 +3370,13 @@ window.switchAdminTab = function (tab) {
   if (tab === 'profile') {
     populateAdminProfileForm();
     renderAdminClubs();
+    renderAdminBlockedUsers();
   }
   if (tab === 'database') {
-    document.getElementById('sb-url').value = appState.supabase.url || '';
-    document.getElementById('sb-key').value = appState.supabase.anonKey || '';
+    const sbUrlEl = document.getElementById('sb-url');
+    const sbKeyEl = document.getElementById('sb-key');
+    if (sbUrlEl) sbUrlEl.value = appState.supabase.url || '';
+    if (sbKeyEl) sbKeyEl.value = appState.supabase.anonKey || '';
     updateSupabaseBadges();
   }
 
@@ -3088,10 +3442,13 @@ function getCleanUsername() {
 
 function getShareUrl() {
   const slug = getCleanUsername();
-  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
-    return `${window.location.origin}${window.location.pathname}?u=${encodeURIComponent(slug)}`;
+  if (isPrettyRoutesEnvironment()) {
+    return `${window.location.origin}/${encodeURIComponent(slug)}`;
   }
-  return `https://naminhaestante.app/?u=${encodeURIComponent(slug)}`;
+  if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    return `${window.location.origin}/index.html?u=${encodeURIComponent(slug)}`;
+  }
+  return `https://naminhaestante.app/${encodeURIComponent(slug)}`;
 }
 
 function getVisitorFollowing() {
@@ -3236,14 +3593,109 @@ window.openFollowingInDirectory = function () {
   }
 };
 
+function updateStructuredDataJsonLd() {
+  const el = document.getElementById('structured-data-jsonld');
+  if (!el || !appState?.profile) return;
+
+  const p = appState.profile;
+  const cleanUser = getCleanUsername();
+  const shelfUrl = getShareUrl();
+  const baseOrigin = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+    ? window.location.origin
+    : 'https://naminhaestante.app';
+  const avatarHttp = /^https?:\/\//i.test(String(p.avatarUrl || '')) ? p.avatarUrl : undefined;
+  const validIg = safeUrl(p.instagramUrl, '');
+  const sameAs = validIg ? [validIg] : [];
+
+  const bookItems = (appState.books || []).slice(0, 24).map((b, idx) => {
+    const bookNode = {
+      '@type': 'Book',
+      name: b.title || '',
+      author: {
+        '@type': 'Person',
+        name: b.author || ''
+      },
+      ...(b.isbn ? { isbn: b.isbn } : {}),
+      ...(/^https?:\/\//i.test(String(b.coverUrl || '')) ? { image: b.coverUrl } : {}),
+      ...(b.synopsis ? { description: b.synopsis } : {})
+    };
+    if (Number(b.rating) > 0) {
+      bookNode.review = {
+        '@type': 'Review',
+        author: { '@type': 'Person', name: p.name || cleanUser },
+        ...(b.review ? { reviewBody: b.review } : {}),
+        reviewRating: {
+          '@type': 'Rating',
+          ratingValue: Number(b.rating),
+          bestRating: 5,
+          worstRating: 1
+        }
+      };
+    }
+    return {
+      '@type': 'ListItem',
+      position: idx + 1,
+      item: bookNode
+    };
+  });
+
+  const graph = [
+    {
+      '@type': 'ProfilePage',
+      '@id': `${shelfUrl}#profilepage`,
+      url: shelfUrl,
+      name: `${p.name || cleanUser} (@${cleanUser}) — Na Minha Estante`,
+      description: p.bio || `Estante literária de ${p.name || cleanUser} no Na Minha Estante.`,
+      isPartOf: {
+        '@type': 'WebSite',
+        name: 'Na Minha Estante',
+        url: baseOrigin
+      },
+      mainEntity: {
+        '@type': 'Person',
+        '@id': `${shelfUrl}#person`,
+        name: p.name || cleanUser,
+        alternateName: `@${cleanUser}`,
+        description: p.bio || '',
+        url: shelfUrl,
+        ...(avatarHttp ? { image: avatarHttp } : {}),
+        ...(sameAs.length > 0 ? { sameAs } : {})
+      }
+    }
+  ];
+
+  if (bookItems.length > 0) {
+    graph.push({
+      '@type': 'ItemList',
+      name: `Livros na estante de @${cleanUser}`,
+      numberOfItems: bookItems.length,
+      itemListElement: bookItems
+    });
+  }
+
+  el.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': graph
+  });
+}
+
 function renderPublicProfile() {
   const p = appState.profile;
   const cleanUser = getCleanUsername();
 
-  document.getElementById('header-route-preview').textContent = `/?u=${cleanUser}`;
-  document.getElementById('profile-name').textContent = p.name || 'Leitor(a)';
-  document.getElementById('profile-username-badge').textContent = `@${cleanUser}`;
-  document.getElementById('profile-bio').textContent = p.bio || '';
+  const routeEl = document.getElementById('header-route-preview');
+  const nameEl = document.getElementById('profile-name');
+  const badgeEl = document.getElementById('profile-username-badge');
+  const bioEl = document.getElementById('profile-bio');
+  if (routeEl) routeEl.textContent = isPrettyRoutesEnvironment() ? `/${cleanUser}` : `/?u=${cleanUser}`;
+  if (nameEl) nameEl.textContent = p.name || 'Leitor(a)';
+  if (badgeEl) badgeEl.textContent = `@${cleanUser}`;
+  if (bioEl) bioEl.textContent = p.bio || '';
+
+  if (!nameEl) {
+    updateStructuredDataJsonLd();
+    return;
+  }
 
   const followersCount = getFollowersListForUser(cleanUser).length;
   const followingCount = getFollowingListForUser(cleanUser).length;
@@ -3342,6 +3794,8 @@ function renderPublicProfile() {
       </span>`;
     }).join('');
   }
+
+  updateStructuredDataJsonLd();
 }
 
 window.setShelfFilter = function (filter) {
@@ -3370,7 +3824,9 @@ window.resetPublicFilters = function () {
 };
 
 function getCommentsCountForBook(bookId) {
-  return (appState.comments || []).filter((c) => c.bookId === bookId).length;
+  return (appState.comments || []).filter(
+    (c) => c.bookId === bookId && !isHandleBlockedOnShelf(c.authorHandle, appState.profile)
+  ).length;
 }
 
 function normalizeSearchText(str) {
@@ -3389,6 +3845,7 @@ function getBookSearchableText(book) {
         ? 'ja lidos recomendados lido resenha'
         : 'quero ler lista de desejos wishlist';
   const ratingKeywords = Number(book.rating) > 0 ? `${book.rating} estrelas` : '';
+  const superKeywords = book.superIndico ? 'super indico superindico destaque favorito' : '';
   return normalizeSearchText([
     book.title,
     book.author,
@@ -3396,7 +3853,8 @@ function getBookSearchableText(book) {
     book.review,
     book.isbn,
     shelfKeywords,
-    ratingKeywords
+    ratingKeywords,
+    superKeywords
   ].join(' '));
 }
 
@@ -3496,9 +3954,14 @@ window.openUserBookFromGlobalSearch = function (username, bookId) {
 
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     try {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('u', acc.profile.username);
-      window.history.replaceState(null, '', nextUrl.toString());
+      const nextUrl = isPrettyRoutesEnvironment()
+        ? `${window.location.origin}/${encodeURIComponent(acc.profile.username)}`
+        : (() => {
+            const u = new URL(window.location.href);
+            u.searchParams.set('u', acc.profile.username);
+            return u.toString();
+          })();
+      window.history.replaceState(null, '', nextUrl);
     } catch (_) {}
   }
 
@@ -4076,9 +4539,14 @@ window.selectPublicProfile = function (username, options = {}) {
 
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     try {
-      const nextUrl = new URL(window.location.href);
-      nextUrl.searchParams.set('u', acc.profile.username);
-      window.history.replaceState(null, '', nextUrl.toString());
+      const nextUrl = isPrettyRoutesEnvironment()
+        ? `${window.location.origin}/${encodeURIComponent(acc.profile.username)}`
+        : (() => {
+            const u = new URL(window.location.href);
+            u.searchParams.set('u', acc.profile.username);
+            return u.toString();
+          })();
+      window.history.replaceState(null, '', nextUrl);
     } catch (_) {}
   }
 
@@ -4116,6 +4584,12 @@ function renderDigitalReadingHubLinks() {
 }
 
 function renderPublicShelf() {
+  if (!document.getElementById('reading-books-container')) {
+    renderDigitalReadingHubLinks();
+    updateStructuredDataJsonLd();
+    return;
+  }
+
   renderPublicProfilesDirectory();
   renderPublicProfile();
   renderDigitalReadingHubLinks();
@@ -4141,15 +4615,10 @@ function renderPublicShelf() {
       : 'shelf-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700';
   });
 
-  const q = publicSearchTerm.trim().toLowerCase();
+  const qNorm = normalizeSearchText(publicSearchTerm);
   const filteredBooks = allBooks.filter((b) => {
-    if (!q) return true;
-    return (
-      (b.title || '').toLowerCase().includes(q) ||
-      (b.author || '').toLowerCase().includes(q) ||
-      (b.synopsis || '').toLowerCase().includes(q) ||
-      (b.review || '').toLowerCase().includes(q)
-    );
+    if (!qNorm) return true;
+    return getBookSearchableText(b).includes(qNorm);
   });
 
   const readingBooks = filteredBooks.filter((b) => b.shelf === 'reading');
@@ -4165,9 +4634,9 @@ function renderPublicShelf() {
   const secWishlist = document.getElementById('section-wishlist');
   const emptySearchEl = document.getElementById('public-empty-search');
 
-  const readingVisible = showReading && (readingBooks.length > 0 || (currentShelfFilter === 'reading' && !q));
-  const readVisible = showRead && (readBooks.length > 0 || (currentShelfFilter === 'read' && !q));
-  const wishlistVisible = showWishlist && (wishlistBooks.length > 0 || (currentShelfFilter === 'wishlist' && !q));
+  const readingVisible = showReading && (readingBooks.length > 0 || (currentShelfFilter === 'reading' && !qNorm));
+  const readVisible = showRead && (readBooks.length > 0 || (currentShelfFilter === 'read' && !qNorm));
+  const wishlistVisible = showWishlist && (wishlistBooks.length > 0 || (currentShelfFilter === 'wishlist' && !qNorm));
 
   secReading.classList.toggle('hidden', !readingVisible);
   secRead.classList.toggle('hidden', !readVisible);
@@ -4217,6 +4686,7 @@ function renderReadingCards(books) {
                   <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
                   Leitura em Andamento
                 </span>
+                ${book.superIndico ? '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 shadow-xs">🏆 Super Indico</span>' : ''}
                 <span class="text-xs font-semibold text-stone-500 dark:text-stone-400">${progress}% concluído</span>
               </div>
 
@@ -4301,10 +4771,13 @@ function renderGridCards(containerId, books, shelfType) {
                 <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400 mt-1 truncate">${escapeHtml(book.author)}</p>
               </div>
 
-              <div class="pt-2">
+              <div class="pt-2 flex flex-wrap items-center gap-1.5">
+                ${book.superIndico ? '<span class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 shadow-2xs">🏆 Super Indico</span>' : ''}
                 ${shelfType === 'read' && Number(book.rating) > 0
                   ? renderStars(book.rating, 'w-4 h-4')
-                  : '<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">Na lista de desejos</span>'}
+                  : (shelfType === 'wishlist'
+                    ? '<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">Na lista de desejos</span>'
+                    : '')}
               </div>
             </div>
           </div>
@@ -4387,9 +4860,12 @@ window.openBookModal = function (bookId) {
   document.getElementById('modal-book-title').textContent = book.title;
   document.getElementById('modal-book-author').textContent = book.author;
 
-  // Meta (Estrelas ou Progresso)
+  // Meta (Super Indico, Estrelas ou Progresso)
   const metaEl = document.getElementById('modal-book-meta');
   const metaItems = [];
+  if (book.superIndico) {
+    metaItems.push('<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 text-xs font-bold shadow-2xs">🏆 Super Indico</span>');
+  }
   if (Number(book.rating) > 0) {
     metaItems.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-xs font-semibold">${renderStars(book.rating, 'w-3.5 h-3.5')} (${book.rating}/5)</span>`);
   }
@@ -4439,11 +4915,26 @@ window.closeBookModal = function () {
   activeModalBookId = null;
 };
 
+function isCurrentUserActiveShelfOwner() {
+  return Boolean(authSession?.userId && normalizeUsername(authSession.username) === getCleanUsername());
+}
+
 function renderModalVisitorArea() {
   const visitor = getVisitor();
   const loginForm = document.getElementById('visitor-quick-login-form');
   const commentForm = document.getElementById('visitor-comment-form');
+  const disabledBox = document.getElementById('visitor-comments-disabled-box');
+  if (!loginForm || !commentForm) return;
 
+  const commentsPaused = Boolean(appState?.profile?.commentsDisabled) && !isCurrentUserActiveShelfOwner();
+  if (commentsPaused) {
+    loginForm.classList.add('hidden');
+    commentForm.classList.add('hidden');
+    if (disabledBox) disabledBox.classList.remove('hidden');
+    return;
+  }
+
+  if (disabledBox) disabledBox.classList.add('hidden');
   if (visitor && visitor.name) {
     loginForm.classList.add('hidden');
     commentForm.classList.remove('hidden');
@@ -4639,12 +5130,100 @@ window.handleDeleteComment = async function (commentId) {
   await deleteCommentInBackground(commentId);
 };
 
+window.handleBlockCommentAuthor = async function (rawHandle) {
+  if (!isCurrentUserActiveShelfOwner()) {
+    showToast('Apenas o dono da estante pode bloquear visitantes.', '🔒');
+    return;
+  }
+  const cleanHandle = normalizeHandle(rawHandle);
+  if (!cleanHandle) {
+    showToast('Este visitante não informou um @usuário identificável.', '⚠️');
+    return;
+  }
+  if (cleanHandle === normalizeHandle(appState.profile?.username)) {
+    showToast('Você não pode bloquear sua própria conta.', 'ℹ️');
+    return;
+  }
+
+  const currentBlocked = Array.isArray(appState.profile?.blockedUsers) ? [...appState.profile.blockedUsers] : [];
+  if (!currentBlocked.includes(cleanHandle)) {
+    currentBlocked.push(cleanHandle);
+  }
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    blockedUsers: currentBlocked
+  });
+
+  commitWorkingStateToOwnerAccount();
+  if (activeModalBookId) {
+    renderModalComments(activeModalBookId);
+  }
+  renderAdminBlockedUsers();
+  renderPublicShelf();
+  showToast(`@${cleanHandle} bloqueado na sua estante.`, '🚫');
+  await syncProfileInBackground();
+};
+
+window.unblockUserFromMyShelf = async function (rawHandle) {
+  if (!authSession?.userId) return;
+  const cleanHandle = normalizeHandle(rawHandle);
+  if (!cleanHandle) return;
+
+  const currentBlocked = Array.isArray(appState.profile?.blockedUsers) ? appState.profile.blockedUsers : [];
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    blockedUsers: currentBlocked.filter((u) => normalizeHandle(u) !== cleanHandle)
+  });
+
+  commitWorkingStateToOwnerAccount();
+  if (activeModalBookId) {
+    renderModalComments(activeModalBookId);
+  }
+  renderAdminBlockedUsers();
+  renderPublicShelf();
+  showToast(`@${cleanHandle} desbloqueado.`, '✅');
+  await syncProfileInBackground();
+};
+
+function renderAdminBlockedUsers() {
+  const listEl = document.getElementById('admin-blocked-users-list');
+  if (!listEl) return;
+
+  const blocked = Array.isArray(appState?.profile?.blockedUsers) ? appState.profile.blockedUsers : [];
+  if (blocked.length === 0) {
+    listEl.innerHTML = '<p class="text-xs text-stone-400 italic">Nenhum usuário bloqueado na sua estante.</p>';
+    return;
+  }
+
+  listEl.innerHTML = blocked.map((handle) => `
+    <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-xs font-semibold text-rose-800 dark:text-rose-200">
+      <span>🚫 @${escapeHtml(normalizeHandle(handle))}</span>
+      <button type="button" onclick="unblockUserFromMyShelf('${escapeHtml(normalizeHandle(handle))}')"
+        class="ml-1 px-1.5 py-0.5 rounded-md bg-white/80 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-200 text-[10px] font-bold transition">
+        Desbloquear
+      </button>
+    </div>
+  `).join('');
+}
+
 window.handleAddComment = async function (event) {
   event.preventDefault();
   if (!activeModalBookId) return;
+  const isOwner = isCurrentUserActiveShelfOwner();
+  if (!isOwner && appState?.profile?.commentsDisabled) {
+    renderModalVisitorArea();
+    showToast('Os comentários estão pausados pelo dono desta estante.', '🔒');
+    return;
+  }
+
   const visitor = getVisitor();
   if (!visitor) {
     renderModalVisitorArea();
+    return;
+  }
+
+  if (!isOwner && isHandleBlockedOnShelf(visitor.handle || authSession?.username, appState.profile)) {
+    showToast('Você está impedido(a) de comentar nesta estante.', '🚫');
     return;
   }
 
@@ -4678,17 +5257,26 @@ window.handleAddComment = async function (event) {
 };
 
 function renderModalComments(bookId) {
-  const comments = (appState.comments || []).filter((c) => c.bookId === bookId);
-  document.getElementById('modal-comments-count').textContent = comments.length;
+  const comments = (appState.comments || []).filter(
+    (c) => c.bookId === bookId && !isHandleBlockedOnShelf(c.authorHandle, appState.profile)
+  );
+  const countEl = document.getElementById('modal-comments-count');
+  if (countEl) countEl.textContent = comments.length;
   const listEl = document.getElementById('modal-comments-list');
+  if (!listEl) return;
 
   if (comments.length === 0) {
     listEl.innerHTML = '<p class="text-xs text-stone-400 italic py-2">Seja o primeiro leitor a deixar um comentário sobre esta obra!</p>';
     return;
   }
 
+  const isShelfOwner = isCurrentUserActiveShelfOwner();
+  const ownerSlug = normalizeHandle(appState.profile?.username);
+
   listEl.innerHTML = comments.map((c) => {
     const deletable = canDeleteComment(c);
+    const authorNorm = normalizeHandle(c.authorHandle);
+    const blockable = isShelfOwner && Boolean(authorNorm) && authorNorm !== ownerSlug;
     return `
       <div class="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/70 border border-stone-100 dark:border-stone-800 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -4696,13 +5284,20 @@ function renderModalComments(bookId) {
             <span class="font-bold text-xs sm:text-sm text-stone-900 dark:text-white">${escapeHtml(c.authorName)}</span>
             ${c.authorHandle ? `<span class="text-xs text-amber-700 dark:text-amber-400 font-medium">${escapeHtml(c.authorHandle)}</span>` : ''}
           </div>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
             ${Number(c.rating) > 0 ? renderStars(c.rating, 'w-3 h-3') : ''}
             <span class="text-[11px] text-stone-400">${escapeHtml(formatRelativeDate(c.createdAt))}</span>
+            ${blockable ? `
+              <button type="button" onclick="handleBlockCommentAuthor('${escapeHtml(c.authorHandle)}')"
+                title="Bloquear este usuário na sua estante"
+                class="px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 text-[10px] font-semibold transition">
+                🚫 Bloquear
+              </button>
+            ` : ''}
             ${deletable ? `
               <button type="button" onclick="handleDeleteComment('${escapeHtml(c.id)}')"
                 title="Excluir comentário"
-                class="ml-1 px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-[10px] font-semibold transition">
+                class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/60 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-[10px] font-semibold transition">
                 🗑️ Excluir
               </button>
             ` : ''}
@@ -5591,21 +6186,27 @@ window.updateCoverPreview = function (url) {
 };
 
 window.toggleBookShelfFields = function () {
-  const shelf = document.getElementById('book-shelf').value;
+  const shelfEl = document.getElementById('book-shelf');
   const ratingWrap = document.getElementById('field-rating-wrapper');
   const progressWrap = document.getElementById('field-progress-wrapper');
+  if (!shelfEl || !ratingWrap || !progressWrap) return;
 
+  const shelf = shelfEl.value;
   progressWrap.classList.toggle('hidden', shelf !== 'reading');
   ratingWrap.classList.toggle('opacity-50', shelf === 'wishlist');
 };
 
 window.resetBookForm = function () {
   formCoverLookupSeq++;
-  document.getElementById('book-form').reset();
+  const form = document.getElementById('book-form');
+  if (!form) return;
+  form.reset();
   document.getElementById('book-id').value = '';
   document.getElementById('book-isbn').value = '';
   document.getElementById('book-progress').value = 50;
   document.getElementById('book-progress-value').textContent = '50%';
+  const superEl = document.getElementById('book-super-indico');
+  if (superEl) superEl.checked = false;
   document.getElementById('book-form-heading').textContent = 'Adicionar Livro à Estante';
   document.getElementById('book-form-submit-label').textContent = 'Salvar na Estante';
   document.getElementById('btn-cancel-edit').classList.add('hidden');
@@ -5627,7 +6228,7 @@ window.handleSaveBook = async function (event) {
   if (!title || !author) return;
 
   const shelf = document.getElementById('book-shelf').value;
-  const bookObj = {
+  const bookObj = sanitizeBook({
     id: id || generateId('book'),
     title,
     author,
@@ -5638,8 +6239,9 @@ window.handleSaveBook = async function (event) {
     synopsis: document.getElementById('book-synopsis').value.trim(),
     review: document.getElementById('book-review').value.trim(),
     isbn: document.getElementById('book-isbn').value.trim(),
+    superIndico: Boolean(document.getElementById('book-super-indico')?.checked),
     createdAt: new Date().toISOString()
-  };
+  });
 
   if (id) {
     const idx = appState.books.findIndex((b) => b.id === id);
@@ -5659,15 +6261,19 @@ window.handleSaveBook = async function (event) {
   showToast(id ? 'Livro atualizado na estante!' : 'Livro adicionado à estante!', '✅');
 
   await syncBookInBackground(bookObj);
+  await syncProfileInBackground();
 };
 
 /* ==========================================================================
    PAINEL ADMIN — SUB-ABA 2: GERENCIAR ACERVO
    ========================================================================== */
 function renderAdminCatalog() {
-  const books = appState.books || [];
-  document.getElementById('admin-books-count').textContent = books.length;
   const listEl = document.getElementById('admin-catalog-list');
+  const countEl = document.getElementById('admin-books-count');
+  if (!listEl) return;
+
+  const books = appState.books || [];
+  if (countEl) countEl.textContent = books.length;
 
   if (books.length === 0) {
     listEl.innerHTML = '<p class="py-8 text-center text-sm text-stone-400">Seu acervo está vazio. Use a aba "Buscar Livros &amp; Adicionar" para cadastrar seu primeiro livro.</p>';
@@ -5676,6 +6282,7 @@ function renderAdminCatalog() {
 
   listEl.innerHTML = books.map((book) => {
     const coverSrc = safeUrl(book.coverUrl, '') || buildFallbackCoverDataUri(book.title, book.author);
+    const isSuper = Boolean(book.superIndico);
     return `
       <div class="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-center gap-3.5 min-w-0">
@@ -5683,7 +6290,10 @@ function renderAdminCatalog() {
             ${renderBookCoverImgAttrs(book)}
             class="w-12 h-18 aspect-[2/3] rounded-lg object-cover shadow-sm shrink-0 bg-stone-200 dark:bg-stone-800" />
           <div class="min-w-0">
-            <h4 class="font-bold text-sm sm:text-base text-stone-900 dark:text-white truncate">${escapeHtml(book.title)}</h4>
+            <div class="flex items-center gap-2">
+              <h4 class="font-bold text-sm sm:text-base text-stone-900 dark:text-white truncate">${escapeHtml(book.title)}</h4>
+              ${isSuper ? '<span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-300/90 text-stone-950 text-[10px] font-bold">🏆 Super Indico</span>' : ''}
+            </div>
             <p class="text-xs text-stone-500 dark:text-stone-400 truncate">${escapeHtml(book.author)}</p>
             <div class="mt-1 flex items-center gap-2">
               ${Number(book.rating) > 0 ? renderStars(book.rating, 'w-3 h-3') : ''}
@@ -5693,6 +6303,16 @@ function renderAdminCatalog() {
         </div>
 
         <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="toggleBookSuperIndico('${escapeHtml(book.id)}')"
+            title="Marcar ou desmarcar selo 🏆 Super Indico"
+            class="px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+              isSuper
+                ? 'bg-amber-400 hover:bg-amber-500 text-stone-950 shadow-xs'
+                : 'bg-stone-100 hover:bg-amber-50 dark:bg-stone-800 dark:hover:bg-amber-950/40 text-stone-700 dark:text-stone-200 border border-stone-200 dark:border-stone-700'
+            }">
+            ${isSuper ? '🏆 Super Indico' : '☆ Super Indico'}
+          </button>
+
           <select aria-label="Alterar prateleira de ${escapeHtml(book.title)}"
             onchange="quickChangeShelf('${escapeHtml(book.id)}', this.value)"
             class="px-2.5 py-1.5 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-xs font-semibold">
@@ -5714,6 +6334,19 @@ function renderAdminCatalog() {
     `;
   }).join('');
 }
+
+window.toggleBookSuperIndico = async function (bookId) {
+  const book = appState.books.find((b) => b.id === bookId);
+  if (!book) return;
+  book.superIndico = !Boolean(book.superIndico);
+  commitWorkingStateToOwnerAccount();
+  renderAll();
+  showToast(
+    book.superIndico ? `🏆 "${book.title}" recebeu o selo Super Indico!` : `Selo Super Indico removido de "${book.title}".`,
+    book.superIndico ? '🏆' : 'ℹ️'
+  );
+  await syncProfileInBackground();
+};
 
 window.quickChangeShelf = async function (bookId, newShelf) {
   const book = appState.books.find((b) => b.id === bookId);
@@ -5743,6 +6376,8 @@ window.editBook = function (bookId) {
   document.getElementById('book-progress-value').textContent = `${book.progress ?? 50}%`;
   document.getElementById('book-synopsis').value = book.synopsis || '';
   document.getElementById('book-review').value = book.review || '';
+  const superEl = document.getElementById('book-super-indico');
+  if (superEl) superEl.checked = Boolean(book.superIndico);
 
   document.getElementById('book-form-heading').textContent = `Editando: ${book.title}`;
   document.getElementById('book-form-submit-label').textContent = 'Atualizar Livro';
@@ -5772,15 +6407,20 @@ window.deleteBook = async function (bookId) {
    PAINEL ADMIN — SUB-ABA 3: PERFIL & CLUBES
    ========================================================================== */
 function populateAdminProfileForm() {
+  const nameEl = document.getElementById('cfg-name');
+  if (!nameEl) return;
   const p = appState.profile;
-  document.getElementById('cfg-name').value = p.name || '';
+  nameEl.value = p.name || '';
   document.getElementById('cfg-username').value = getCleanUsername();
   document.getElementById('cfg-bio').value = p.bio || '';
   document.getElementById('cfg-avatar').value = p.avatarUrl || '';
   document.getElementById('cfg-instagram').value = p.instagramUrl || '';
   const cfgSetupEl = document.getElementById('cfg-reading-setup');
   if (cfgSetupEl) cfgSetupEl.value = sanitizeReadingSetupKey(p.readingSetup || '');
+  const cfgCommentsDisabledEl = document.getElementById('cfg-comments-disabled');
+  if (cfgCommentsDisabledEl) cfgCommentsDisabledEl.checked = Boolean(p.commentsDisabled);
   updateProfileAvatarPreview(p.avatarUrl || '');
+  renderAdminBlockedUsers();
 }
 
 window.updateProfileAvatarPreview = function (url) {
@@ -5887,7 +6527,9 @@ window.handleSaveProfile = async function (event) {
     avatarUrl: document.getElementById('cfg-avatar').value.trim(),
     instagramUrl: document.getElementById('cfg-instagram').value.trim(),
     readingSetup: document.getElementById('cfg-reading-setup')?.value || '',
-    following: appState.profile?.following || []
+    following: appState.profile?.following || [],
+    blockedUsers: appState.profile?.blockedUsers || [],
+    commentsDisabled: Boolean(document.getElementById('cfg-comments-disabled')?.checked)
   });
 
   // Se estiver editando a conta padrão (@leitoracriativa) com outro @username, preserva o perfil padrão e cria um novo separado
@@ -5954,6 +6596,7 @@ window.handleSaveProfile = async function (event) {
 
 function renderAdminClubs() {
   const container = document.getElementById('admin-clubs-list');
+  if (!container) return;
   const clubs = appState.clubs || [];
 
   if (clubs.length === 0) {
@@ -6125,54 +6768,137 @@ window.restoreDemoData = function () {
 };
 
 /* ==========================================================================
-   INICIALIZAÇÃO
+   HIDRATAÇÃO SSR & INICIALIZAÇÃO
    ========================================================================== */
+function hydrateFromSsrData() {
+  const ssr = window.__NME_SSR_DATA__;
+  if (!ssr || !ssr.profile || !ssr.profile.username) return '';
+
+  const unpacked = unpackClubsAndAccountMeta(ssr.profile.clubs);
+  const rawBooks = Array.isArray(ssr.books) ? ssr.books.map(fromDbBook).map(sanitizeBook) : [];
+  const hydratedBooks = applySuperIndicoFlagToBooks(rawBooks, unpacked.superIndicoIds);
+  const hydratedProfile = sanitizeProfile({
+    name: ssr.profile.name,
+    username: ssr.profile.username,
+    bio: ssr.profile.bio,
+    avatarUrl: ssr.profile.avatar_url,
+    instagramUrl: ssr.profile.instagram_url,
+    readingSetup: unpacked.readingSetup,
+    following: unpacked.following,
+    blockedUsers: unpacked.blockedUsers,
+    commentsDisabled: unpacked.commentsDisabled
+  });
+
+  const hydratedAcc = {
+    userId: ssr.profile.id,
+    email: ssr.profile.email || '',
+    password: '',
+    passwordHash: unpacked.passwordHash || '',
+    profile: hydratedProfile,
+    clubs: unpacked.clubs || [],
+    books: hydratedBooks
+  };
+
+  const idx = (appState.accounts || []).findIndex(
+    (a) => a.userId === hydratedAcc.userId || normalizeUsername(a.profile?.username) === hydratedProfile.username
+  );
+  if (idx !== -1) {
+    appState.accounts[idx] = hydratedAcc;
+  } else {
+    appState.accounts.unshift(hydratedAcc);
+  }
+
+  if (Array.isArray(ssr.comments) && ssr.comments.length > 0) {
+    const loadedComments = ssr.comments.map(fromDbComment);
+    const ids = new Set(loadedComments.map((c) => c.id));
+    const localOnly = (appState.comments || []).filter((c) => !ids.has(c.id));
+    appState.comments = [...loadedComments, ...localOnly];
+  }
+
+  loadAccountIntoWorkingState(hydratedAcc);
+  return hydratedProfile.username;
+}
+
 function renderAll() {
   updateSupabaseBadges();
   updateAuthHeaderUI();
-  renderPublicShelf();
-  renderAdminCatalog();
-  populateAdminProfileForm();
-  renderAdminClubs();
+  if (document.getElementById('reading-books-container')) {
+    renderPublicShelf();
+  } else {
+    renderDigitalReadingHubLinks();
+    updateStructuredDataJsonLd();
+  }
+  if (document.getElementById('admin-catalog-list')) renderAdminCatalog();
+  if (document.getElementById('cfg-name')) populateAdminProfileForm();
+  if (document.getElementById('admin-clubs-list')) renderAdminClubs();
+  if (document.getElementById('admin-blocked-users-list')) renderAdminBlockedUsers();
   refreshIcons();
 }
 
 async function initApp() {
-  if (!document.getElementById('view-public')) return;
+  const onDashboard = isDashboardPage();
+  if (!document.getElementById('view-public') && !document.getElementById('view-admin')) return;
   initTheme();
   authSession = loadAuthSession();
   appState = loadState();
   toggleBookShelfFields();
 
-  const requestedUser = getRequestedUsernameFromUrl();
-  if (requestedUser && !isSupabaseConfigured()) {
+  const ssrUsername = !onDashboard ? hydrateFromSsrData() : '';
+  const requestedUser = getRequestedUsernameFromUrl() || ssrUsername;
+
+  if (requestedUser && !onDashboard && !ssrUsername && !isSupabaseConfigured()) {
     const localAcc = findLocalAccountByUsername(requestedUser);
     if (localAcc) {
       loadAccountIntoWorkingState(localAcc);
     }
   }
 
+  await handleOAuthCallbackFromUrl();
   renderAll();
 
-  if (window.location.hash === '#/admin') {
-    switchMainView('admin');
+  if (onDashboard) {
+    if (authSession?.userId) {
+      switchMainView('admin');
+      switchAdminTab('add');
+    } else {
+      updateDashboardAuthGateUI();
+      updateAuthHeaderUI();
+    }
+    if (isSupabaseConfigured()) {
+      await pullFromSupabase({ silent: true, targetUsername: authSession?.username || null });
+      if (authSession?.userId) {
+        const ownAcc = findLocalAccountById(authSession.userId);
+        if (ownAcc) {
+          loadAccountIntoWorkingState(ownAcc);
+          saveState();
+          renderAll();
+        }
+      }
+    }
   } else {
+    if (window.location.hash === '#/admin') {
+      window.location.href = getDashboardUrl();
+      return;
+    }
     switchMainView('public');
-  }
-  switchAdminTab('add');
-
-  if (isSupabaseConfigured()) {
-    await pullFromSupabase({ silent: true, targetUsername: requestedUser || null });
+    if (isSupabaseConfigured()) {
+      await pullFromSupabase({ silent: true, targetUsername: requestedUser || null });
+    }
   }
 
   void healAllShelfCoversInBackground();
 }
 
 window.addEventListener('hashchange', async () => {
+  if (window.location.hash.includes('access_token=')) {
+    await handleOAuthCallbackFromUrl();
+    return;
+  }
   if (window.location.hash === '#/admin') {
     switchMainView('admin');
     return;
   }
+  if (isDashboardPage()) return;
   const requested = getRequestedUsernameFromUrl();
   if (requested) {
     await loadPublicShelfByUsername(requested);
@@ -6181,6 +6907,7 @@ window.addEventListener('hashchange', async () => {
 });
 
 window.addEventListener('popstate', async () => {
+  if (isDashboardPage()) return;
   const requested = getRequestedUsernameFromUrl();
   if (requested) {
     await loadPublicShelfByUsername(requested);
