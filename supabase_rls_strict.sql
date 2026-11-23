@@ -86,3 +86,21 @@ CREATE POLICY "owner_delete_comments"
     )
     OR comments.author_user_id::text = auth.uid()::text
   );
+
+-- 4) Blindagem de domínio para Instagram no banco de dados (aceita vazio ou apenas instagram.com)
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'profile_settings_instagram_url_check'
+  ) THEN
+    ALTER TABLE public.profile_settings
+      ADD CONSTRAINT profile_settings_instagram_url_check
+      CHECK (
+        instagram_url IS NULL
+        OR instagram_url = ''
+        OR instagram_url ~* '^https?://(www\.)?instagram\.com/'
+      ) NOT VALID;
+  END IF;
+END $$;
+

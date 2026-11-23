@@ -6,6 +6,7 @@ const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'sb_publishable_mLzmC
 const AMAZON_TAG = 'qualquercoi05-20';
 const DEFAULT_OG_IMAGE = 'https://images.unsplash.com/photo-1512820790803-83ca734da794?auto=format&fit=crop&w=1200&q=80';
 const META_CLUB_KEY = 'nme_account_meta';
+const STATIC_EXT_RE = /\.(html|js|css|txt|xml|json|sql|ico|png|jpg|jpeg|webp|svg|gif|map)$/i;
 
 const FALLBACK_SHOWCASE = {
   profile: {
@@ -42,7 +43,29 @@ function normalizeUsername(raw) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/^@+/, '')
-    .replace(/[^a-z0-9_]/g, '');
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^\.+|\.+$/g, '');
+}
+
+function safeInstagramUrl(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  if (/^@[a-z0-9._]{1,30}$/i.test(val)) {
+    return `https://instagram.com/${val.replace(/^@+/, '').toLowerCase()}`;
+  }
+  const candidate = /^https?:\/\//i.test(val) ? val : (/^(www\.)?instagram\.com\//i.test(val) ? `https://${val}` : '');
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 'instagram.com') return '';
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (!cleanPath || cleanPath === '/') return '';
+    return `https://instagram.com${cleanPath}`;
+  } catch (_) {
+    return '';
+  }
 }
 
 function escapeHtml(str) {
@@ -201,7 +224,7 @@ function chooseOgImage(profile, books) {
 function buildJsonLd(profile, books, shelfUrl, origin) {
   const cleanUser = normalizeUsername(profile.username) || 'estante';
   const avatarHttp = isHttpUrl(profile.avatar_url) ? profile.avatar_url : undefined;
-  const igHttp = isHttpUrl(profile.instagram_url) ? profile.instagram_url : undefined;
+  const igHttp = safeInstagramUrl(profile.instagram_url) || undefined;
 
   const bookItems = (books || []).slice(0, 24).map((b, idx) => {
     const coverHttp = isHttpUrl(b.cover_url || b.coverUrl) ? (b.cover_url || b.coverUrl) : undefined;
@@ -368,7 +391,11 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
   let html = template;
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`);
   html = html.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtml(metaDesc)}" />`);
-  html = html.replace('<!-- SSR:META -->', metaTags);
+  if (/<!-- SSR:META:START -->[\s\S]*?<!-- SSR:META:END -->/.test(html)) {
+    html = html.replace(/<!-- SSR:META:START -->[\s\S]*?<!-- SSR:META:END -->/, metaTags);
+  } else {
+    html = html.replace('<!-- SSR:META -->', metaTags);
+  }
   html = html.replace(
     /<script id="structured-data-jsonld" type="application\/ld\+json">[\s\S]*?<\/script>/i,
     `<script id="structured-data-jsonld" type="application/ld+json">${safeJsonForScript(jsonLd)}</script>`
@@ -418,6 +445,10 @@ module.exports = async function handler(req, res) {
 
   const qUser = req.query?.u ? String(req.query.u) : '';
   const urlPath = String(req.url || '/').split('?')[0].replace(/^\/+|\/+$/g, '');
+  if (STATIC_EXT_RE.test(qUser || urlPath)) {
+    res.status(404).send('Not found');
+    return;
+  }
   const pathUser = (!qUser && urlPath && urlPath !== 'api/render-shelf') ? urlPath.split('/')[0] : '';
   const requestedRaw = qUser || pathUser;
   const requestedSlug = normalizeUsername(requestedRaw);
@@ -438,6 +469,7 @@ module.exports = async function handler(req, res) {
 
 module.exports._internals = {
   normalizeUsername,
+  safeInstagramUrl,
   chooseOgImage,
   buildJsonLd,
   renderShelfHtml,

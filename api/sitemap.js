@@ -17,7 +17,8 @@ function normalizeUsername(raw) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/^@+/, '')
-    .replace(/[^a-z0-9_]/g, '');
+    .replace(/[^a-z0-9._-]/g, '')
+    .replace(/^\.+|\.+$/g, '');
 }
 
 module.exports = async function handler(req, res) {

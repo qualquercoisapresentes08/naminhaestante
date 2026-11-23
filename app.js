@@ -621,6 +621,135 @@ function safeUrl(rawUrl, fallback = '') {
   return fallback;
 }
 
+const BLOCKED_SECURITY_DOMAINS = [
+  'z-lib.org', 'z-lib.gs', 'z-lib.io', 'z-lib.id', 'zlib.pub', '1lib.sk', 'singlelogin.re', 'singlelogin.se',
+  'annas-archive.org', 'annas-archive.gs', 'annas-archive.se', 'libgen.is', 'libgen.rs', 'libgen.li',
+  'pdfdrive.com', 'docero.com.br', 'docero.tips', 'lelivros.love', 'elivros.love', 'elivros.site',
+  'baixarlivros.com', 'baixelivros.com.br', 'livrosgratis.com.br', 'epubgratis.com', 'epublibre.org',
+  'oceanofpdf.com', 'pdfcoffee.com', 'kupdf.net', 'vdoc.pub',
+  'mega.nz', 'mega.co.nz', 'mediafire.com', '4shared.com', 'drive.google.com', 'dropbox.com',
+  'anonfiles.com', 'gofile.io', 'wetransfer.com', 'sendspace.com', 'terabox.com', 'pixeldrain.com',
+  'bit.ly', 'tinyurl.com', 'cutt.ly', 'is.gd', 'rb.gy', 'rebrand.ly', 'shorturl.at', 'tiny.cc',
+  'encurtador.com.br', 'adf.ly', 'ouo.io', 't.co', 't.me', 'telegram.me', 'telegram.dog'
+];
+
+const ALLOWED_CLUB_DOMAINS = [
+  'instagram.com', 'skoob.com.br', 'goodreads.com', 'youtube.com', 'youtu.be',
+  'spotify.com', 'substack.com', 'medium.com', 'discord.gg', 'discord.com',
+  'chat.whatsapp.com', 'tiktok.com', 'threads.net', 'x.com', 'twitter.com',
+  'amazon.com.br', 'naminhaestante.vercel.app', 'naminhaestante.app'
+];
+
+const DANGEROUS_FILE_EXT_RE = /\.(pdf|epub|mobi|azw3|exe|apk|msi|bat|cmd|sh|scr|zip|rar|7z|torrent)(\?|#|$)/i;
+
+function getHostnameWithoutWww(hostname) {
+  return String(hostname || '').trim().toLowerCase().replace(/^www\./, '');
+}
+
+function matchesDomainList(hostname, list) {
+  const clean = getHostnameWithoutWww(hostname);
+  if (!clean) return false;
+  return list.some((d) => clean === d || clean.endsWith(`.${d}`));
+}
+
+function normalizeCandidateHttpUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (/^(javascript|data|vbscript|file):/i.test(val)) return '';
+  if (/^https?:\/\//i.test(val)) return val;
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$|\?|#)/i.test(val)) {
+    return `https://${val}`;
+  }
+  return '';
+}
+
+function safeExternalHttpUrl(rawUrl) {
+  const candidate = normalizeCandidateHttpUrl(rawUrl);
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (DANGEROUS_FILE_EXT_RE.test(parsed.pathname + parsed.search)) return '';
+    if (matchesDomainList(parsed.hostname, BLOCKED_SECURITY_DOMAINS)) return '';
+    return parsed.href;
+  } catch (_) {
+    return '';
+  }
+}
+
+function safeInstagramUrl(rawUrl) {
+  const val = String(rawUrl || '').trim();
+  if (!val) return '';
+  if (/^@[a-z0-9._]{1,30}$/i.test(val)) {
+    return `https://instagram.com/${val.replace(/^@+/, '').toLowerCase()}`;
+  }
+  if (/^[a-z0-9._]{1,30}$/i.test(val) && !/\.(com|br|org|net|io|gg|me|ly|nz|co|app|dev|xyz|site|online)$/i.test(val)) {
+    return `https://instagram.com/${val.toLowerCase()}`;
+  }
+  const candidate = normalizeCandidateHttpUrl(val);
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    if (getHostnameWithoutWww(parsed.hostname) !== 'instagram.com') return '';
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    if (!cleanPath || cleanPath === '/') return '';
+    return `https://instagram.com${cleanPath}`;
+  } catch (_) {
+    return '';
+  }
+}
+
+function looksLikeUrlText(str) {
+  const s = String(str || '').trim();
+  if (!s) return false;
+  if (/https?:\/\//i.test(s) || /^www\./i.test(s)) return true;
+  return /(?:^|\s)(?:www\.|[a-z0-9-]{2,}\.(?:com(?:\.br)?|org(?:\.br)?|net(?:\.br)?|br|io|gg|me|ly|nz|co|app|dev|xyz|tv|be|pub|info|site|online|club|top|pw|cc))(?:[/?#:\s]|$)/i.test(s);
+}
+
+function safeClubLinkUrl(rawMeta) {
+  const safeHref = safeExternalHttpUrl(rawMeta);
+  if (!safeHref) return '';
+  try {
+    const parsed = new URL(safeHref);
+    return matchesDomainList(parsed.hostname, ALLOWED_CLUB_DOMAINS) ? parsed.href : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+function findProhibitedContentReason(text, { blockAnyUrl = false } = {}) {
+  const val = String(text || '').trim();
+  if (!val) return '';
+
+  const norm = val
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const lower = val.toLowerCase();
+  if (BLOCKED_SECURITY_DOMAINS.some((d) => lower.includes(d) || norm.includes(d))) {
+    return 'Domínio não permitido por nossa política antipirataria e de segurança.';
+  }
+
+  if (/\b(z-?lib|annas[\s-]?archive|libgen|pdfdrive|docero|lelivros|elivros|oceanofpdf|baixelivros|baixarlivros)\b/i.test(norm)) {
+    return 'Referências a sites de pirataria não são permitidas na plataforma.';
+  }
+
+  if (
+    /\b(baixar|baixe|download|pegar|conseguir)\b.{0,28}\b(pdf|epub|mobi|azw3|livro gratis|ebook gratis)\b/i.test(norm) ||
+    /\b(pdf|epub|mobi|azw3)\b.{0,24}\b(gratis|gratuito|free|drive|mega|telegram|torrent)\b/i.test(norm)
+  ) {
+    return 'Divulgação de download gratuito ou pirataria de livros não é permitida.';
+  }
+
+  if (blockAnyUrl && looksLikeUrlText(val)) {
+    return 'Links externos não são permitidos em comentários para proteger a comunidade.';
+  }
+
+  return '';
+}
+
 function generateId(prefix = 'id') {
   if (window.crypto && typeof window.crypto.randomUUID === 'function') {
     return `${prefix}_${window.crypto.randomUUID()}`;
@@ -1589,7 +1718,7 @@ function sanitizeProfile(profile = {}, fallback = {}) {
     username,
     bio: String(profile.bio ?? fallback.bio ?? ''),
     avatarUrl: String(profile.avatarUrl ?? fallback.avatarUrl ?? ''),
-    instagramUrl: String(profile.instagramUrl ?? fallback.instagramUrl ?? ''),
+    instagramUrl: safeInstagramUrl(profile.instagramUrl ?? fallback.instagramUrl ?? ''),
     readingSetup,
     following,
     blockedUsers,
@@ -2990,6 +3119,19 @@ window.handleAuthSignup = async function (event) {
     return;
   }
 
+  const signupSecurityErr =
+    findProhibitedContentReason(name, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(bio);
+  if (signupSecurityErr) {
+    showToast(signupSecurityErr, '🛡️');
+    return;
+  }
+  const cleanIgSignup = instagramUrl ? safeInstagramUrl(instagramUrl) : '';
+  if (instagramUrl && !cleanIgSignup) {
+    showToast('Informe um @usuário ou link válido do Instagram (ex.: https://instagram.com/seuusuario).', '🛡️');
+    return;
+  }
+
   const submitBtn = document.getElementById('btn-auth-signup-submit');
   if (submitBtn) submitBtn.disabled = true;
 
@@ -3243,7 +3385,7 @@ function getRequestedUsernameFromUrl() {
         lower !== 'api' &&
         lower !== 'robots.txt' &&
         lower !== 'sitemap.xml' &&
-        !lower.includes('.')
+        !/\.(html|js|css|txt|xml|json|sql|ico|png|jpg|jpeg|webp|svg|gif|map)$/i.test(lower)
       ) {
         const cleanSeg = normalizeUsername(firstSeg);
         if (cleanSeg) return cleanSeg;
@@ -3604,7 +3746,7 @@ function updateStructuredDataJsonLd() {
     ? window.location.origin
     : 'https://naminhaestante.app';
   const avatarHttp = /^https?:\/\//i.test(String(p.avatarUrl || '')) ? p.avatarUrl : undefined;
-  const validIg = safeUrl(p.instagramUrl, '');
+  const validIg = safeInstagramUrl(p.instagramUrl);
   const sameAs = validIg ? [validIg] : [];
 
   const bookItems = (appState.books || []).slice(0, 24).map((b, idx) => {
@@ -3753,11 +3895,13 @@ function renderPublicProfile() {
   })();
 
   const igLink = document.getElementById('profile-instagram-link');
-  const validIg = safeUrl(p.instagramUrl, '');
+  const validIg = safeInstagramUrl(p.instagramUrl);
   if (validIg) {
     igLink.href = validIg;
+    igLink.rel = 'noopener noreferrer nofollow ugc';
     igLink.classList.remove('hidden');
   } else {
+    igLink.href = '#';
     igLink.classList.add('hidden');
   }
 
@@ -3771,8 +3915,9 @@ function renderPublicProfile() {
     clubsContainer.innerHTML = '<p class="text-xs text-stone-400 italic">Nenhum clube adicionado ainda. Adicione no Painel Admin.</p>';
   } else {
     clubsContainer.innerHTML = clubs.map((club) => {
-      const link = safeUrl(club.meta, '');
-      const metaBadge = club.meta && !link
+      const link = safeClubLinkUrl(club.meta);
+      const showMetaText = Boolean(club.meta && !link && !looksLikeUrlText(club.meta));
+      const metaBadge = showMetaText
         ? `<span class="text-[11px] font-medium text-amber-700/80 dark:text-amber-300/80 border-l border-amber-300/60 dark:border-amber-700/60 pl-2">${escapeHtml(club.meta)}</span>`
         : '';
 
@@ -3783,7 +3928,7 @@ function renderPublicProfile() {
       `;
 
       if (link) {
-        return `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer"
+        return `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer nofollow ugc"
           class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-paper-100 hover:bg-amber-100/70 dark:bg-stone-800 dark:hover:bg-stone-700 border border-paper-200 dark:border-stone-700 transition shadow-2xs">
           ${inner}
           <i data-lucide="external-link" class="w-3 h-3 text-stone-400"></i>
@@ -4143,8 +4288,8 @@ function renderPlatformSearchResults(accounts, qNorm) {
     const clubsHtml = matchedClubs.length > 0
       ? `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           ${matchedClubs.map(({ club, ownerName, ownerUsername }) => {
-            const clubLink = safeUrl(club.meta, '');
-            const metaText = club.meta && !clubLink ? club.meta : '';
+            const clubLink = safeClubLinkUrl(club.meta);
+            const metaText = club.meta && !clubLink && !looksLikeUrlText(club.meta) ? club.meta : '';
             return `
               <button type="button" onclick="openProfileAndScroll('${escapeHtml(ownerUsername)}')"
                 class="text-left p-3 rounded-2xl bg-paper-50 hover:bg-white dark:bg-stone-800/60 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 transition flex items-center justify-between gap-3">
@@ -5231,6 +5376,14 @@ window.handleAddComment = async function (event) {
   const rating = Number(document.getElementById('comment-rating-input').value) || 0;
   if (!text) return;
 
+  const commentSecurityErr =
+    findProhibitedContentReason(visitor.name, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(text, { blockAnyUrl: true });
+  if (commentSecurityErr) {
+    showToast(commentSecurityErr, '🛡️');
+    return;
+  }
+
   const newComment = {
     id: generateId('cmt'),
     bookId: activeModalBookId,
@@ -6227,17 +6380,41 @@ window.handleSaveBook = async function (event) {
   const author = document.getElementById('book-author').value.trim();
   if (!title || !author) return;
 
+  const rawCoverUrl = document.getElementById('book-cover').value.trim();
+  const rawSynopsis = document.getElementById('book-synopsis').value.trim();
+  const rawReview = document.getElementById('book-review').value.trim();
+
+  const bookSecurityErr =
+    findProhibitedContentReason(title, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(author, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(rawSynopsis) ||
+    findProhibitedContentReason(rawReview);
+  if (bookSecurityErr) {
+    showToast(bookSecurityErr, '🛡️');
+    return;
+  }
+
+  let validatedCoverUrl = rawCoverUrl;
+  if (rawCoverUrl && !/^data:image\//i.test(rawCoverUrl)) {
+    const cleanCover = safeExternalHttpUrl(rawCoverUrl);
+    if (!cleanCover) {
+      showToast('URL da capa inválida ou bloqueada por segurança.', '🛡️');
+      return;
+    }
+    validatedCoverUrl = cleanCover;
+  }
+
   const shelf = document.getElementById('book-shelf').value;
   const bookObj = sanitizeBook({
     id: id || generateId('book'),
     title,
     author,
-    coverUrl: document.getElementById('book-cover').value.trim(),
+    coverUrl: validatedCoverUrl,
     shelf,
     rating: shelf === 'wishlist' ? 0 : (Number(document.getElementById('book-rating').value) || 0),
     progress: shelf === 'reading' ? (Number(document.getElementById('book-progress').value) || 0) : (shelf === 'read' ? 100 : 0),
-    synopsis: document.getElementById('book-synopsis').value.trim(),
-    review: document.getElementById('book-review').value.trim(),
+    synopsis: rawSynopsis,
+    review: rawReview,
     isbn: document.getElementById('book-isbn').value.trim(),
     superIndico: Boolean(document.getElementById('book-super-indico')?.checked),
     createdAt: new Date().toISOString()
@@ -6496,6 +6673,21 @@ window.handleSaveProfile = async function (event) {
     return;
   }
 
+  const rawBio = document.getElementById('cfg-bio').value.trim();
+  const rawInstagram = document.getElementById('cfg-instagram').value.trim();
+  const profileSecurityErr =
+    findProhibitedContentReason(name, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(rawBio);
+  if (profileSecurityErr) {
+    showToast(profileSecurityErr, '🛡️');
+    return;
+  }
+  const cleanIgProfile = rawInstagram ? safeInstagramUrl(rawInstagram) : '';
+  if (rawInstagram && !cleanIgProfile) {
+    showToast('Informe apenas seu @usuário ou link oficial do Instagram (instagram.com).', '🛡️');
+    return;
+  }
+
   // Verifica unicidade de @username
   if (isSupabaseConfigured()) {
     try {
@@ -6621,8 +6813,26 @@ window.handleAddClub = async function (event) {
   event.preventDefault();
   const emoji = document.getElementById('club-emoji').value.trim() || '📚';
   const name = document.getElementById('club-name').value.trim();
-  const meta = document.getElementById('club-tag').value.trim();
+  const rawMeta = document.getElementById('club-tag').value.trim();
   if (!name) return;
+
+  const clubErr =
+    findProhibitedContentReason(name, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(rawMeta);
+  if (clubErr) {
+    showToast(clubErr, '🛡️');
+    return;
+  }
+
+  let meta = rawMeta;
+  if (rawMeta && looksLikeUrlText(rawMeta)) {
+    const allowedLink = safeClubLinkUrl(rawMeta);
+    if (!allowedLink) {
+      showToast('Link não permitido em clubes. Use Instagram, Skoob, Goodreads, YouTube, Spotify, WhatsApp/Discord ou apenas texto.', '🛡️');
+      return;
+    }
+    meta = allowedLink;
+  }
 
   appState.clubs.push({
     id: generateId('club'),
