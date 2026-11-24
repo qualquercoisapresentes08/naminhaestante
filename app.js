@@ -3719,10 +3719,6 @@ window.scrollToCommunityDirectory = function () {
   if (section) {
     section.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  setTimeout(() => {
-    const input = document.getElementById('platform-search-input');
-    if (input) input.focus({ preventScroll: true });
-  }, 450);
 };
 
 window.openFollowingInDirectory = function () {
@@ -4118,13 +4114,12 @@ window.openProfileAndScroll = function (username) {
   selectPublicProfile(username);
 };
 
-function renderPlatformSearchResults(accounts, qNorm) {
+function renderPlatformSearchResults(accounts, qNorm, filteredAccounts = null) {
   const container = document.getElementById('platform-search-results');
   if (!container) return;
 
   const shouldShow =
-    platformSearchScope !== 'users' &&
-    (Boolean(qNorm) || platformSearchScope === 'books' || platformSearchScope === 'topics');
+    Boolean(qNorm) || platformSearchScope === 'books' || platformSearchScope === 'topics';
 
   if (!shouldShow) {
     container.classList.add('hidden');
@@ -4134,8 +4129,15 @@ function renderPlatformSearchResults(accounts, qNorm) {
 
   container.classList.remove('hidden');
 
+  const showUsers = Boolean(qNorm) && (platformSearchScope === 'all' || platformSearchScope === 'users' || platformSearchScope === 'following');
   const showBooks = platformSearchScope === 'all' || platformSearchScope === 'books';
   const showTopics = platformSearchScope === 'all' || platformSearchScope === 'topics';
+
+  const matchedUsers = showUsers
+    ? (Array.isArray(filteredAccounts)
+        ? filteredAccounts
+        : accounts.filter((acc) => getAccountSearchableText(acc, appState.comments || []).includes(qNorm)))
+    : [];
 
   // Agrega livros de todas as pessoas cadastradas
   const matchedBooks = [];
@@ -4188,6 +4190,47 @@ function renderPlatformSearchResults(accounts, qNorm) {
   }
 
   const sectionsHtml = [];
+
+  if (showUsers && matchedUsers.length > 0) {
+    const userCardsHtml = matchedUsers.slice(0, 8).map((acc) => {
+      const p = acc.profile || {};
+      const slug = normalizeUsername(p.username) || 'oseunome';
+      const bookCount = Array.isArray(acc.books) ? acc.books.length : 0;
+      const avatarSrc = safeUrl(p.avatarUrl, '');
+      const initials = escapeHtml(
+        (p.name || slug || 'NM')
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((part) => part[0] || '')
+          .join('')
+          .toUpperCase()
+      );
+      const avatarHtml = avatarSrc
+        ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(p.name || slug)}" onerror="handleAvatarError(this, '${escapeHtml(p.name || slug)}')" class="w-10 h-10 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-stone-700" />`
+        : `<div class="w-10 h-10 rounded-full bg-gradient-to-br from-amber-500 to-terracotta-600 text-white font-serif font-bold text-xs flex items-center justify-center shrink-0">${initials}</div>`;
+      return `
+        <button type="button" onclick="selectPublicProfile('${escapeHtml(slug)}')"
+          class="flex items-center gap-3 p-2.5 rounded-2xl bg-paper-50 hover:bg-amber-50/70 dark:bg-stone-800/60 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 text-left transition min-w-0">
+          ${avatarHtml}
+          <div class="min-w-0 flex-1">
+            <p class="font-serif font-bold text-sm text-stone-900 dark:text-white truncate">${escapeHtml(p.name || slug)}</p>
+            <p class="text-[11px] font-semibold text-amber-700 dark:text-amber-400 truncate">@${escapeHtml(slug)} • ${bookCount} ${bookCount === 1 ? 'livro' : 'livros'}</p>
+          </div>
+          <span class="text-[11px] font-bold text-stone-500 dark:text-stone-300 shrink-0">Abrir →</span>
+        </button>
+      `;
+    }).join('');
+
+    sectionsHtml.push(`
+      <div class="space-y-2.5">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400 flex items-center gap-1.5">
+          <span>👤</span>
+          <span>Leitores / Perfis encontrados (${matchedUsers.length})</span>
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">${userCardsHtml}</div>
+      </div>
+    `);
+  }
 
   if (showBooks) {
     const rawTerm = platformSearchTerm.trim();
@@ -4672,7 +4715,7 @@ function renderPublicProfilesDirectory() {
       : emptyUsersHtml;
   }
 
-  renderPlatformSearchResults(scopeAccounts, qNorm);
+  renderPlatformSearchResults(scopeAccounts, qNorm, filteredAccounts);
 }
 
 window.selectPublicProfile = function (username, options = {}) {
@@ -4715,14 +4758,12 @@ function renderDigitalReadingHubLinks() {
   const kuEl = document.getElementById('hub-link-kindle-unlimited');
   const audibleEl = document.getElementById('hub-link-audible');
   const devicesEl = document.getElementById('hub-link-kindle-devices');
-  const topBfEl = document.getElementById('top-black-friday-pill');
   const bfBooksEl = document.getElementById('bf-link-books');
   const bfKindleEl = document.getElementById('bf-link-kindle');
   const bfMainEl = document.getElementById('bf-link-main');
   if (kuEl) kuEl.href = buildAmazonKindleUnlimitedUrl();
   if (audibleEl) audibleEl.href = buildAmazonAudibleHomeUrl();
   if (devicesEl) devicesEl.href = buildAmazonKindleDevicesUrl();
-  if (topBfEl) topBfEl.href = buildAmazonBlackFridayMainUrl();
   if (bfBooksEl) bfBooksEl.href = buildAmazonBlackFridayBooksUrl();
   if (bfKindleEl) bfKindleEl.href = buildAmazonBlackFridayKindleUrl();
   if (bfMainEl) bfMainEl.href = buildAmazonBlackFridayMainUrl();

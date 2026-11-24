@@ -190,40 +190,121 @@
          ========================================================= -->
     <section id="view-public" class="space-y-8 animate-fade-up">
 
-      <!-- Barra Rápida da Comunidade no Topo -->
-      <div id="community-top-shortcut-bar" class="rounded-2xl bg-white/95 dark:bg-stone-900/95 border border-stone-200/80 dark:border-stone-800 shadow-sm px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div class="flex items-center gap-2.5 flex-wrap">
-          <span class="text-xs sm:text-sm font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1.5">
-            <span>🌐</span>
-            <span>Comunidade Na Minha Estante</span>
-          </span>
-          <span id="top-community-count-badge" class="hidden">0 perfis</span>
-          <a id="top-black-friday-pill" href="https://www.amazon.com.br/blackfriday?tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-stone-950 hover:bg-stone-900 text-amber-400 border border-amber-500/50 text-[11px] sm:text-xs font-bold shadow-xs transition">
-            <span>🔥</span>
-            <span>Black Friday Amazon: Livros &amp; Kindle →</span>
-          </a>
+      <!-- Barra Rápida da Comunidade & Busca Global no Topo -->
+      <div id="community-top-shortcut-bar" class="rounded-2xl bg-white/95 dark:bg-stone-900/95 border border-stone-200/80 dark:border-stone-800 shadow-sm px-4 py-3.5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex items-center gap-2.5 flex-wrap">
+            <span class="text-xs sm:text-sm font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1.5">
+              <span>🌐</span>
+              <span>Comunidade Na Minha Estante</span>
+            </span>
+            <span id="top-community-count-badge" class="hidden">0 perfis</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="scrollToCommunityDirectory()"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-xs font-semibold transition">
+              <i data-lucide="users" class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"></i>
+              <span>Explorar Leitores ↓</span>
+            </button>
+
+            <button type="button" onclick="openFollowingInDirectory()"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-semibold transition">
+              <span>⭐</span>
+              <span>Seguindo (<span id="top-following-count-badge">0</span>)</span>
+            </button>
+
+            <button type="button" onclick="openAuthModal('signup')"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-stone-950 text-xs font-semibold transition">
+              <span>➕</span>
+              <span>Criar Meu Perfil</span>
+            </button>
+          </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button type="button" onclick="scrollToCommunityDirectory()"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-xs font-semibold transition">
-            <i data-lucide="users" class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"></i>
-            <span>Explorar Leitores &amp; Busca Global ↓</span>
-          </button>
+        <!-- Barra de Busca Global (Usuários, Livros, Autores, Clubes e Assuntos) -->
+        <div class="space-y-2.5">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="platform-search-input" type="text"
+              placeholder="Buscar pessoas (@usuario, nome), livros, autores, clubes ou assuntos..."
+              oninput="handlePlatformSearch(this.value)"
+              onkeydown="if (event.key === 'Enter' && this.value.trim().length >= 2) { event.preventDefault(); searchExternalBooksForPlatform(); }"
+              class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition" />
+            <button id="btn-clear-platform-search" type="button" onclick="clearPlatformSearch()"
+              class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+              aria-label="Limpar busca global">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
 
-          <button type="button" onclick="openFollowingInDirectory()"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60 text-xs font-semibold transition">
-            <span>⭐</span>
-            <span>Seguindo (<span id="top-following-count-badge">0</span>)</span>
-          </button>
+          <!-- Abas de Escopo da Busca -->
+          <div id="platform-search-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <button type="button" data-scope="all" onclick="setPlatformSearchScope('all')"
+              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950 shadow-sm">
+              🌐 Tudo
+            </button>
+            <button type="button" data-scope="following" onclick="setPlatformSearchScope('following')"
+              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
+              ⭐ Seguindo (<span id="platform-following-tab-count">0</span>)
+            </button>
+            <button type="button" data-scope="users" onclick="setPlatformSearchScope('users')"
+              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
+              👤 Usuários
+            </button>
+            <button type="button" data-scope="books" onclick="setPlatformSearchScope('books')"
+              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
+              📚 Livros &amp; Autores
+            </button>
+            <button type="button" data-scope="topics" onclick="setPlatformSearchScope('topics')"
+              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
+              🏅 Clubes &amp; Assuntos
+            </button>
+          </div>
 
-          <button type="button" onclick="openAuthModal('signup')"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-stone-950 text-xs font-semibold transition">
-            <span>➕</span>
-            <span>Criar Meu Perfil</span>
-          </button>
+          <!-- Chips Rápidos de Assuntos Literários -->
+          <div id="platform-topic-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+            <button type="button" data-topic="" onclick="applyPlatformTopicChip('')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200">
+              ✨ Todos
+            </button>
+            <button type="button" data-topic="Literatura Brasileira" onclick="applyPlatformTopicChip('Literatura Brasileira')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              🇧🇷 Literatura Brasileira
+            </button>
+            <button type="button" data-topic="Suspense" onclick="applyPlatformTopicChip('Suspense')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              🔪 Suspense &amp; Thriller
+            </button>
+            <button type="button" data-topic="Ficção Científica" onclick="applyPlatformTopicChip('Ficção Científica')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              🚀 Ficção Científica
+            </button>
+            <button type="button" data-topic="Leia Mulheres" onclick="applyPlatformTopicChip('Leia Mulheres')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              💜 Leia Mulheres
+            </button>
+            <button type="button" data-topic="Clube Intrínsecos" onclick="applyPlatformTopicChip('Clube Intrínsecos')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              📦 Clube Intrínsecos
+            </button>
+            <button type="button" data-topic="Lendo Agora" onclick="applyPlatformTopicChip('Lendo Agora')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              📖 Lendo Agora
+            </button>
+            <button type="button" data-topic="Super Indico" onclick="applyPlatformTopicChip('Super Indico')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              🏆 Super Indico
+            </button>
+            <button type="button" data-topic="5 Estrelas" onclick="applyPlatformTopicChip('5 Estrelas')"
+              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
+              ⭐ 5 Estrelas
+            </button>
+          </div>
         </div>
+
+        <!-- Resultados Multi-Assunto na Plataforma (Perfis, Livros, Autores, Clubes & Comentários) -->
+        <div id="platform-search-results" class="hidden pt-3 border-t border-stone-100 dark:border-stone-800 space-y-5"></div>
       </div>
 
       <!-- Cabeçalho do Perfil em Destaque -->
@@ -446,92 +527,8 @@
           </button>
         </div>
 
-        <!-- Barra de Busca Global (Usuários, Livros, Autores, Clubes e Assuntos) -->
-        <div class="space-y-2.5">
-          <div class="relative">
-            <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            <input id="platform-search-input" type="text"
-              placeholder="Buscar pessoas (@usuario, nome), livros, autores, clubes ou assuntos..."
-              oninput="handlePlatformSearch(this.value)"
-              onkeydown="if (event.key === 'Enter' && this.value.trim().length >= 2) { event.preventDefault(); searchExternalBooksForPlatform(); }"
-              class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-stone-50 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition" />
-            <button id="btn-clear-platform-search" type="button" onclick="clearPlatformSearch()"
-              class="hidden absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
-              aria-label="Limpar busca global">
-              <i data-lucide="x" class="w-4 h-4"></i>
-            </button>
-          </div>
-
-          <!-- Abas de Escopo da Busca -->
-          <div id="platform-search-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button type="button" data-scope="all" onclick="setPlatformSearchScope('all')"
-              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950 shadow-sm">
-              🌐 Tudo
-            </button>
-            <button type="button" data-scope="following" onclick="setPlatformSearchScope('following')"
-              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
-              ⭐ Seguindo (<span id="platform-following-tab-count">0</span>)
-            </button>
-            <button type="button" data-scope="users" onclick="setPlatformSearchScope('users')"
-              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
-              👤 Usuários
-            </button>
-            <button type="button" data-scope="books" onclick="setPlatformSearchScope('books')"
-              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
-              📚 Livros &amp; Autores
-            </button>
-            <button type="button" data-scope="topics" onclick="setPlatformSearchScope('topics')"
-              class="platform-scope-tab shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700">
-              🏅 Clubes &amp; Assuntos
-            </button>
-          </div>
-
-          <!-- Chips Rápidos de Assuntos Literários -->
-          <div id="platform-topic-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
-            <button type="button" data-topic="" onclick="applyPlatformTopicChip('')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-amber-100 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200">
-              ✨ Todos
-            </button>
-            <button type="button" data-topic="Literatura Brasileira" onclick="applyPlatformTopicChip('Literatura Brasileira')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              🇧🇷 Literatura Brasileira
-            </button>
-            <button type="button" data-topic="Suspense" onclick="applyPlatformTopicChip('Suspense')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              🔪 Suspense &amp; Thriller
-            </button>
-            <button type="button" data-topic="Ficção Científica" onclick="applyPlatformTopicChip('Ficção Científica')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              🚀 Ficção Científica
-            </button>
-            <button type="button" data-topic="Leia Mulheres" onclick="applyPlatformTopicChip('Leia Mulheres')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              💜 Leia Mulheres
-            </button>
-            <button type="button" data-topic="Clube Intrínsecos" onclick="applyPlatformTopicChip('Clube Intrínsecos')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              📦 Clube Intrínsecos
-            </button>
-            <button type="button" data-topic="Lendo Agora" onclick="applyPlatformTopicChip('Lendo Agora')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              📖 Lendo Agora
-            </button>
-            <button type="button" data-topic="Super Indico" onclick="applyPlatformTopicChip('Super Indico')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              🏆 Super Indico
-            </button>
-            <button type="button" data-topic="5 Estrelas" onclick="applyPlatformTopicChip('5 Estrelas')"
-              class="platform-topic-chip shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition bg-paper-100 dark:bg-stone-800 border-paper-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-amber-50 dark:hover:bg-stone-700">
-              ⭐ 5 Estrelas
-            </button>
-          </div>
-        </div>
-
         <!-- Cards das Pessoas Cadastradas -->
         <div id="public-profiles-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
-
-        <!-- Resultados Multi-Assunto na Plataforma (Livros, Autores, Clubes & Comentários) -->
-        <div id="platform-search-results" class="hidden pt-4 border-t border-stone-100 dark:border-stone-800 space-y-5"></div>
       </div>
 
       <!-- Vitrine Discreta de Leitura Digital & Audiobooks -->
