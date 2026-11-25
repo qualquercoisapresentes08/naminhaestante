@@ -2679,13 +2679,42 @@ function buildGoogleOAuthAuthorizeUrl() {
   return `${baseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(redirectTarget)}`;
 }
 
-window.handleGoogleOAuthLogin = function () {
+window.handleGoogleOAuthLogin = async function () {
   if (!isSupabaseConfigured()) {
     showToast('Login com Google indisponível offline no momento.', '⚠️');
     return;
   }
-  const oauthUrl = buildGoogleOAuthAuthorizeUrl();
-  window.location.assign(oauthUrl);
+  const btn = document.getElementById('btn-google-oauth');
+  if (btn) btn.disabled = true;
+
+  try {
+    const { url, anonKey } = getSupabaseCreds();
+    const baseUrl = String(url || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+    const key = String(anonKey || DEFAULT_SUPABASE_ANON_KEY).trim();
+
+    try {
+      const res = await fetch(`${baseUrl}/auth/v1/settings`, {
+        method: 'GET',
+        headers: key ? { apikey: key } : {}
+      });
+      if (res.ok) {
+        const settings = await res.json().catch(() => null);
+        if (settings && settings.external && settings.external.google === false) {
+          switchAuthTab('signup');
+          document.getElementById('signup-name')?.focus();
+          showToast('Login com Google ainda não ativado no servidor. Crie sua estante com e-mail e senha abaixo!', 'ℹ️');
+          return;
+        }
+      }
+    } catch (_) {
+      // Se não for possível checar /auth/v1/settings, prossegue com o fluxo padrão
+    }
+
+    const oauthUrl = buildGoogleOAuthAuthorizeUrl();
+    window.location.assign(oauthUrl);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 };
 
 async function resolveAvailableUsername(desiredRaw) {
