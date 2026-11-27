@@ -202,9 +202,17 @@ grant select, insert, update, delete on table public.profile_settings, public.bo
 let appState = null;
 let authSession = null; // { userId, email, username, accessToken, refreshToken, mode: 'local' | 'supabase' }
 let currentMainView = 'public'; // 'public' | 'admin'
-let currentAdminTab = 'add'; // 'add' | 'catalog' | 'profile' | 'database'
-let currentShelfFilter = 'all'; // 'all' | 'reading' | 'read' | 'wishlist'
+let currentAdminTab = 'add'; // 'add' | 'catalog' | 'life' | 'profile' | 'database'
+let currentShelfFilter = 'all'; // 'all' | 'reading' | 'read' | 'wishlist' | 'life'
 let publicSearchTerm = '';
+const PRESET_LIFE_CATALOG_FILES = {
+  mona_vasco: 'data/acervo-mona_vasco.json'
+};
+const presetLifeCatalogCache = {};
+const presetLifeCatalogPending = {};
+let currentLifeGenre = 'all';
+let lifeSearchTerm = '';
+let lifeVisibleLimit = 60;
 let platformSearchTerm = '';
 let platformSearchScope = 'all'; // 'all' | 'users' | 'books' | 'topics'
 let activeModalBookId = null;
@@ -1692,6 +1700,47 @@ function isHandleBlockedOnShelf(rawHandle, profile = appState?.profile) {
   return blocked.map(normalizeHandle).includes(clean);
 }
 
+function sanitizeLifeCatalogItem(item) {
+  if (!item) return null;
+  let rawTitle = '';
+  let rawAuthor = '';
+  let rawGenre = '';
+  let rawSubgenre = '';
+  let rawYear = '';
+  if (Array.isArray(item)) {
+    [rawTitle = '', rawAuthor = '', rawGenre = '', rawSubgenre = '', rawYear = ''] = item;
+  } else if (typeof item === 'object') {
+    rawTitle = item.title ?? item.t ?? '';
+    rawAuthor = item.author ?? item.a ?? '';
+    rawGenre = item.genre ?? item.g ?? '';
+    rawSubgenre = item.subgenre ?? item.s ?? '';
+    rawYear = item.year ?? item.y ?? '';
+  }
+  const title = String(rawTitle || '').trim();
+  const author = String(rawAuthor || '').trim() || 'Autor desconhecido';
+  const genre = String(rawGenre || '').trim() || 'Geral';
+  const subgenre = String(rawSubgenre || '').trim();
+  const year = String(rawYear || '').trim();
+  if (!title) return null;
+  return { title, author, genre, subgenre, year };
+}
+
+function sanitizeLifeCatalog(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const seen = new Set();
+  const clean = [];
+  for (const raw of arr) {
+    const item = sanitizeLifeCatalogItem(raw);
+    if (!item) continue;
+    const key = `${normalizeSearchText(item.title)}|${normalizeSearchText(item.author)}`;
+    if (!item.title || seen.has(key)) continue;
+    seen.add(key);
+    clean.push(item);
+    if (clean.length >= 2000) break;
+  }
+  return clean;
+}
+
 function sanitizeProfile(profile = {}, fallback = {}) {
   const username = normalizeUsername(profile.username || fallback.username || 'oseunome') || 'oseunome';
   const rawFollowing = Array.isArray(profile.following)
@@ -1712,6 +1761,11 @@ function sanitizeProfile(profile = {}, fallback = {}) {
   )];
   const commentsDisabled = Boolean(profile.commentsDisabled ?? fallback.commentsDisabled ?? false);
   const readingSetup = sanitizeReadingSetupKey(profile.readingSetup ?? fallback.readingSetup ?? '');
+  const rawLifeCatalog = Array.isArray(profile.lifeCatalog)
+    ? profile.lifeCatalog
+    : (Array.isArray(fallback.lifeCatalog) ? fallback.lifeCatalog : []);
+  const lifeCatalog = sanitizeLifeCatalog(rawLifeCatalog);
+  const lifeCatalogCustomized = Boolean(profile.lifeCatalogCustomized ?? fallback.lifeCatalogCustomized ?? false);
 
   return {
     name: String(profile.name ?? fallback.name ?? 'Leitor(a)').trim() || 'Leitor(a)',
@@ -1722,7 +1776,9 @@ function sanitizeProfile(profile = {}, fallback = {}) {
     readingSetup,
     following,
     blockedUsers,
-    commentsDisabled
+    commentsDisabled,
+    lifeCatalog,
+    lifeCatalogCustomized
   };
 }
 
@@ -1857,7 +1913,9 @@ function loadAccountIntoWorkingState(account) {
     following: unpacked.following,
     readingSetup: unpacked.readingSetup,
     blockedUsers: unpacked.blockedUsers,
-    commentsDisabled: unpacked.commentsDisabled
+    commentsDisabled: unpacked.commentsDisabled,
+    lifeCatalog: unpacked.lifeCatalog,
+    lifeCatalogCustomized: unpacked.lifeCatalogCustomized
   });
   if (unpacked.following.length > 0 && profile.following.length === 0) {
     profile.following = unpacked.following;
@@ -1865,10 +1923,18 @@ function loadAccountIntoWorkingState(account) {
   if (!profile.readingSetup && unpacked.readingSetup) {
     profile.readingSetup = unpacked.readingSetup;
   }
+  if (profile.lifeCatalog.length === 0 && PRESET_LIFE_CATALOG_FILES[profile.username] && !profile.lifeCatalogCustomized) {
+    const cached = presetLifeCatalogCache[profile.username];
+    if (Array.isArray(cached) && cached.length > 0) {
+      profile.lifeCatalog = cached.map((item) => ({ ...item }));
+      if (account.profile) account.profile.lifeCatalog = profile.lifeCatalog.map((item) => ({ ...item }));
+    }
+  }
   appState.profile = { ...profile };
   appState.clubs = unpacked.clubs.map((c) => ({ ...c }));
   appState.books = applySuperIndicoFlagToBooks(account.books || [], unpacked.superIndicoIds);
   appState.activePublicUsername = profile.username;
+  void ensurePresetLifeCatalogForAccount(account);
 }
 
 function commitWorkingStateToOwnerAccount() {
@@ -1886,6 +1952,12 @@ function commitWorkingStateToOwnerAccount() {
     commentsDisabled: typeof appState.profile?.commentsDisabled === 'boolean'
       ? appState.profile.commentsDisabled
       : Boolean(account?.profile?.commentsDisabled),
+    lifeCatalog: Array.isArray(appState.profile?.lifeCatalog)
+      ? appState.profile.lifeCatalog
+      : (account?.profile?.lifeCatalog || []),
+    lifeCatalogCustomized: typeof appState.profile?.lifeCatalogCustomized === 'boolean'
+      ? appState.profile.lifeCatalogCustomized
+      : Boolean(account?.profile?.lifeCatalogCustomized),
     following: Array.isArray(appState.profile?.following) && appState.profile.following.length > 0
       ? appState.profile.following
       : existingFollowing
@@ -1928,7 +2000,9 @@ function loadState() {
             following: unpacked.following,
             readingSetup: unpacked.readingSetup,
             blockedUsers: unpacked.blockedUsers,
-            commentsDisabled: unpacked.commentsDisabled
+            commentsDisabled: unpacked.commentsDisabled,
+            lifeCatalog: unpacked.lifeCatalog,
+            lifeCatalogCustomized: unpacked.lifeCatalogCustomized
           });
           return {
             userId: acc.userId || generateId('usr'),
@@ -2113,6 +2187,8 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
     : [];
   const commentsDisabled = Boolean(profile?.commentsDisabled);
   const readingSetup = sanitizeReadingSetupKey(profile?.readingSetup);
+  const lifeCatalog = sanitizeLifeCatalog(profile?.lifeCatalog);
+  const lifeCatalogCustomized = Boolean(profile?.lifeCatalogCustomized);
   const superIndicoIds = [...new Set(
     (Array.isArray(books) ? books : [])
       .filter((b) => b && b.superIndico && b.id)
@@ -2125,6 +2201,8 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
     ...(blockedUsers.length > 0 ? { blockedUsers } : {}),
     ...(commentsDisabled ? { commentsDisabled: true } : {}),
     ...(superIndicoIds.length > 0 ? { superIndicoIds } : {}),
+    ...(lifeCatalog.length > 0 ? { lifeCatalog: lifeCatalog.map((b) => [b.title, b.author, b.genre, b.subgenre, b.year]) } : {}),
+    ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {}),
     ...(passwordHash ? { passwordHash } : {})
   };
   return [...cleanClubs, meta];
@@ -2138,6 +2216,8 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
   let blockedUsers = [];
   let commentsDisabled = false;
   let superIndicoIds = [];
+  let lifeCatalog = [];
+  let lifeCatalogCustomized = false;
   let passwordHash = '';
 
   for (const item of list) {
@@ -2157,6 +2237,12 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
       if (Array.isArray(item.superIndicoIds)) {
         superIndicoIds = [...new Set(item.superIndicoIds.map(String).filter(Boolean))];
       }
+      if (Array.isArray(item.lifeCatalog)) {
+        lifeCatalog = sanitizeLifeCatalog(item.lifeCatalog);
+      }
+      if (typeof item.lifeCatalogCustomized === 'boolean') {
+        lifeCatalogCustomized = item.lifeCatalogCustomized;
+      }
       if (item.passwordHash) {
         passwordHash = String(item.passwordHash);
       }
@@ -2165,7 +2251,93 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
     }
   }
 
-  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, passwordHash };
+  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, lifeCatalog, lifeCatalogCustomized, passwordHash };
+}
+
+async function ensurePresetLifeCatalogForAccount(account) {
+  const slug = normalizeUsername(account?.profile?.username);
+  const filePath = PRESET_LIFE_CATALOG_FILES[slug];
+  if (!slug || !filePath) return;
+  if (account?.profile?.lifeCatalogCustomized) return;
+  if (Array.isArray(account?.profile?.lifeCatalog) && account.profile.lifeCatalog.length > 0) return;
+
+  const applyItems = (items) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    if (account.profile && !account.profile.lifeCatalogCustomized && (!account.profile.lifeCatalog || account.profile.lifeCatalog.length === 0)) {
+      account.profile.lifeCatalog = items.map((b) => ({ ...b }));
+    }
+    if (normalizeUsername(appState?.profile?.username) === slug && !appState.profile.lifeCatalogCustomized) {
+      if (!Array.isArray(appState.profile.lifeCatalog) || appState.profile.lifeCatalog.length === 0) {
+        appState.profile.lifeCatalog = items.map((b) => ({ ...b }));
+        if (document.getElementById('reading-books-container')) {
+          renderPublicShelf();
+        }
+        if (document.getElementById('admin-life-list')) {
+          renderAdminLifeCatalog();
+        }
+        refreshIcons();
+      }
+    }
+  };
+
+  if (Array.isArray(presetLifeCatalogCache[slug]) && presetLifeCatalogCache[slug].length > 0) {
+    applyItems(presetLifeCatalogCache[slug]);
+    return;
+  }
+
+  if (presetLifeCatalogPending[slug]) {
+    const items = await presetLifeCatalogPending[slug];
+    applyItems(items);
+    return;
+  }
+
+  presetLifeCatalogPending[slug] = (async () => {
+    try {
+      const fetchUrl = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+        ? (isPrettyRoutesEnvironment() ? `/${filePath}` : filePath)
+        : '';
+      if (!fetchUrl) return [];
+      const res = await fetch(fetchUrl);
+      if (!res.ok) return [];
+      const parsed = await res.json();
+      const sanitized = sanitizeLifeCatalog(parsed);
+      presetLifeCatalogCache[slug] = sanitized;
+      return sanitized;
+    } catch (_) {
+      return [];
+    } finally {
+      delete presetLifeCatalogPending[slug];
+    }
+  })();
+
+  const items = await presetLifeCatalogPending[slug];
+  applyItems(items);
+}
+
+function getOrCreatePresetShowcaseAccount(username) {
+  const slug = normalizeUsername(username);
+  const existing = findLocalAccountByUsername(slug);
+  if (existing) return existing;
+  if (!PRESET_LIFE_CATALOG_FILES[slug]) return null;
+
+  const displayName = slug === 'mona_vasco' ? 'Mona Vasco' : `@${slug}`;
+  const presetAcc = {
+    userId: `preset_${slug}`,
+    email: '',
+    password: '',
+    passwordHash: '',
+    profile: sanitizeProfile({
+      name: displayName,
+      username: slug,
+      bio: 'Acervo literário com os livros marcantes da vida inteira organizados por gênero.'
+    }),
+    clubs: [],
+    books: []
+  };
+  if (Array.isArray(appState?.accounts)) {
+    appState.accounts.push(presetAcc);
+  }
+  return presetAcc;
 }
 
 function toDbProfile(profile, clubs, userId, email = '', passwordHash = '', books = null) {
@@ -2504,7 +2676,9 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
             readingSetup: unpacked.readingSetup,
             following: unpacked.following,
             blockedUsers: unpacked.blockedUsers,
-            commentsDisabled: unpacked.commentsDisabled
+            commentsDisabled: unpacked.commentsDisabled,
+            lifeCatalog: unpacked.lifeCatalog,
+            lifeCatalogCustomized: unpacked.lifeCatalogCustomized
           }),
           clubs: unpacked.clubs,
           books: userBooks
@@ -2535,6 +2709,7 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
 
       const selectedAcc =
         (desiredUser && mergedAccounts.find((a) => normalizeUsername(a.profile.username) === desiredUser)) ||
+        (desiredUser && getOrCreatePresetShowcaseAccount(desiredUser)) ||
         mergedAccounts.find((a) => !String(a.userId || '').startsWith('demo_')) ||
         mergedAccounts[0];
 
@@ -2805,7 +2980,9 @@ async function handleOAuthCallbackFromUrl() {
         readingSetup: rowMeta?.readingSetup || '',
         following: rowMeta?.following || [],
         blockedUsers: rowMeta?.blockedUsers || [],
-        commentsDisabled: Boolean(rowMeta?.commentsDisabled)
+        commentsDisabled: Boolean(rowMeta?.commentsDisabled),
+        lifeCatalog: rowMeta?.lifeCatalog || [],
+        lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized)
       });
       clubsArr = rowMeta?.clubs || [];
     } else {
@@ -3021,7 +3198,9 @@ window.handleAuthLogin = async function (event) {
           readingSetup: rowMeta?.readingSetup || localAcc?.profile?.readingSetup || '',
           following: rowMeta?.following || localAcc?.profile?.following || [],
           blockedUsers: rowMeta?.blockedUsers || localAcc?.profile?.blockedUsers || [],
-          commentsDisabled: Boolean(rowMeta?.commentsDisabled ?? localAcc?.profile?.commentsDisabled)
+          commentsDisabled: Boolean(rowMeta?.commentsDisabled ?? localAcc?.profile?.commentsDisabled),
+          lifeCatalog: rowMeta?.lifeCatalog || localAcc?.profile?.lifeCatalog || [],
+          lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized ?? localAcc?.profile?.lifeCatalogCustomized)
         });
         clubsArr = rowMeta?.clubs || [];
       } else if (localAcc) {
@@ -3438,7 +3617,7 @@ async function loadPublicShelfByUsername(username) {
     return;
   }
 
-  const acc = findLocalAccountByUsername(clean);
+  const acc = findLocalAccountByUsername(clean) || getOrCreatePresetShowcaseAccount(clean);
   if (acc) {
     loadAccountIntoWorkingState(acc);
     saveState();
@@ -3502,6 +3681,7 @@ window.switchMainView = function (view) {
     if (btnPublic) btnPublic.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white';
     if (btnAdmin) btnAdmin.className = 'px-2.5 sm:px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all flex items-center gap-1.5 bg-white dark:bg-stone-900 text-stone-900 dark:text-white shadow-sm';
     renderAdminCatalog();
+    renderAdminLifeCatalog();
     populateAdminProfileForm();
     renderAdminClubs();
     renderAdminBlockedUsers();
@@ -3538,6 +3718,7 @@ window.switchAdminTab = function (tab) {
   if (target) target.classList.remove('hidden');
 
   if (tab === 'catalog') renderAdminCatalog();
+  if (tab === 'life') renderAdminLifeCatalog();
   if (tab === 'profile') {
     populateAdminProfileForm();
     renderAdminClubs();
@@ -3878,6 +4059,14 @@ function renderPublicProfile() {
   if (followingEl) followingEl.textContent = String(followingCount);
   if (booksCountEl) booksCountEl.textContent = String(booksTotalCount);
   if (booksLabelEl) booksLabelEl.textContent = booksTotalCount === 1 ? 'livro' : 'livros';
+
+  const lifeBooksCount = Array.isArray(p.lifeCatalog) ? p.lifeCatalog.length : 0;
+  const lifePillEl = document.getElementById('profile-life-books-pill');
+  const lifePillCountEl = document.getElementById('profile-life-books-count');
+  if (lifePillEl && lifePillCountEl) {
+    lifePillCountEl.textContent = String(lifeBooksCount);
+    lifePillEl.classList.toggle('hidden', lifeBooksCount === 0);
+  }
 
   const setupBadgeEl = document.getElementById('profile-reading-setup-badge');
   if (setupBadgeEl) {
@@ -4748,8 +4937,14 @@ function renderPublicProfilesDirectory() {
 }
 
 window.selectPublicProfile = function (username, options = {}) {
-  const acc = findLocalAccountByUsername(username);
+  const acc = findLocalAccountByUsername(username) || getOrCreatePresetShowcaseAccount(username);
   if (!acc) return;
+
+  currentLifeGenre = 'all';
+  lifeSearchTerm = '';
+  lifeVisibleLimit = 60;
+  const lifeInput = document.getElementById('life-search-input');
+  if (lifeInput) lifeInput.value = '';
 
   loadAccountIntoWorkingState(acc);
   saveState();
@@ -4810,17 +5005,26 @@ function renderPublicShelf() {
   renderDigitalReadingHubLinks();
 
   const allBooks = appState.books || [];
+  const lifeCatalog = Array.isArray(appState.profile?.lifeCatalog) ? appState.profile.lifeCatalog : [];
+  if (currentShelfFilter === 'life' && lifeCatalog.length === 0) {
+    currentShelfFilter = 'all';
+  }
+
   const counts = {
     all: allBooks.length,
     reading: allBooks.filter((b) => b.shelf === 'reading').length,
     read: allBooks.filter((b) => b.shelf === 'read').length,
-    wishlist: allBooks.filter((b) => b.shelf === 'wishlist').length
+    wishlist: allBooks.filter((b) => b.shelf === 'wishlist').length,
+    life: lifeCatalog.length
   };
 
   document.getElementById('count-all').textContent = counts.all;
   document.getElementById('count-reading').textContent = counts.reading;
   document.getElementById('count-read').textContent = counts.read;
   document.getElementById('count-wishlist').textContent = counts.wishlist;
+  const tabLife = document.getElementById('tab-shelf-life');
+  const countLifeEl = document.getElementById('count-life');
+  if (countLifeEl) countLifeEl.textContent = String(counts.life);
 
   // Estilo ativo nas abas de filtro
   document.querySelectorAll('.shelf-tab').forEach((btn) => {
@@ -4829,6 +5033,7 @@ function renderPublicShelf() {
       ? 'shelf-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950 shadow-sm'
       : 'shelf-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition bg-stone-100/80 dark:bg-stone-800 text-stone-600 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700';
   });
+  if (tabLife) tabLife.classList.toggle('hidden', counts.life === 0);
 
   const qNorm = normalizeSearchText(publicSearchTerm);
   const filteredBooks = allBooks.filter((b) => {
@@ -4857,13 +5062,242 @@ function renderPublicShelf() {
   secRead.classList.toggle('hidden', !readVisible);
   secWishlist.classList.toggle('hidden', !wishlistVisible);
 
-  const nothingVisible = !readingVisible && !readVisible && !wishlistVisible;
-  emptySearchEl.classList.toggle('hidden', !nothingVisible);
-
   renderReadingCards(readingBooks);
   renderGridCards('read-books-container', readBooks, 'read');
   renderGridCards('wishlist-books-container', wishlistBooks, 'wishlist');
+  renderLifeCatalogSummary(lifeCatalog, qNorm);
+  const lifeVisible = renderLifeCatalogSection(lifeCatalog, qNorm);
+
+  const nothingVisible = !readingVisible && !readVisible && !wishlistVisible && !lifeVisible;
+  emptySearchEl.classList.toggle('hidden', !nothingVisible);
   refreshIcons();
+}
+
+function getLifeCatalogSearchableText(item) {
+  return normalizeSearchText([
+    item.title,
+    item.author,
+    item.genre,
+    item.subgenre,
+    item.year
+  ].join(' '));
+}
+
+function getLifeGenreStats(lifeCatalog = []) {
+  const counts = new Map();
+  for (const item of lifeCatalog) {
+    const g = String(item.genre || 'Geral').trim() || 'Geral';
+    counts.set(g, (counts.get(g) || 0) + 1);
+  }
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+}
+
+function renderLifeCatalogSummary(lifeCatalog = [], qNorm = '') {
+  const card = document.getElementById('life-catalog-summary-card');
+  if (!card) return;
+  const shouldShow = currentShelfFilter === 'all' && !qNorm && lifeCatalog.length > 0;
+  card.classList.toggle('hidden', !shouldShow);
+  if (!shouldShow) return;
+
+  const genres = getLifeGenreStats(lifeCatalog);
+  const countEl = document.getElementById('life-summary-count');
+  const subEl = document.getElementById('life-summary-subtitle');
+  const genresEl = document.getElementById('life-summary-genres');
+  if (countEl) countEl.textContent = String(lifeCatalog.length);
+  if (subEl) {
+    subEl.textContent = `${lifeCatalog.length} obras catalogadas em ${genres.length} ${genres.length === 1 ? 'gênero literário' : 'gêneros literários'}.`;
+  }
+  if (genresEl) {
+    genresEl.innerHTML = genres.map(([genre, total]) => `
+      <button type="button" onclick="openLifeCatalogGenre('${escapeHtml(genre)}')"
+        class="px-3 py-1.5 rounded-full text-xs font-semibold bg-white hover:bg-amber-100 dark:bg-stone-800 dark:hover:bg-stone-700 border border-amber-200/80 dark:border-stone-700 text-stone-700 dark:text-stone-200 transition shadow-2xs">
+        ${escapeHtml(genre)} <span class="text-amber-700 dark:text-amber-400 font-bold">(${total})</span>
+      </button>
+    `).join('');
+  }
+}
+
+window.openLifeCatalogGenre = function (genre) {
+  currentLifeGenre = String(genre || 'all');
+  lifeVisibleLimit = 60;
+  setShelfFilter('life');
+};
+
+window.setLifeGenre = function (genre) {
+  currentLifeGenre = String(genre || 'all');
+  lifeVisibleLimit = 60;
+  renderPublicShelf();
+};
+
+window.handleLifeCatalogSearch = function (term) {
+  lifeSearchTerm = String(term || '');
+  lifeVisibleLimit = 60;
+  const clearBtn = document.getElementById('btn-clear-life-search');
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', lifeSearchTerm.trim().length === 0);
+  }
+  renderPublicShelf();
+};
+
+window.clearLifeCatalogSearch = function () {
+  const input = document.getElementById('life-search-input');
+  if (input) input.value = '';
+  handleLifeCatalogSearch('');
+};
+
+window.showMoreLifeCatalog = function () {
+  lifeVisibleLimit += 60;
+  renderPublicShelf();
+};
+
+window.showAllLifeCatalog = function () {
+  lifeVisibleLimit = 5000;
+  renderPublicShelf();
+};
+
+function renderLifeCatalogSection(lifeCatalog = [], publicQNorm = '') {
+  const sec = document.getElementById('section-life-catalog');
+  const chipsEl = document.getElementById('life-genre-chips');
+  const container = document.getElementById('life-catalog-container');
+  const paginationEl = document.getElementById('life-catalog-pagination');
+  const subtitleEl = document.getElementById('life-catalog-subtitle');
+  if (!sec || !container) return false;
+
+  if (lifeCatalog.length === 0) {
+    sec.classList.add('hidden');
+    return false;
+  }
+
+  const effectiveQNorm = currentShelfFilter === 'life'
+    ? normalizeSearchText(lifeSearchTerm || publicSearchTerm)
+    : publicQNorm;
+
+  const isGlobalSearchMatch = currentShelfFilter === 'all' && Boolean(publicQNorm);
+  if (currentShelfFilter !== 'life' && !isGlobalSearchMatch) {
+    sec.classList.add('hidden');
+    return false;
+  }
+
+  const genres = getLifeGenreStats(lifeCatalog);
+  if (currentLifeGenre !== 'all' && !genres.some(([g]) => g === currentLifeGenre)) {
+    currentLifeGenre = 'all';
+  }
+
+  const filtered = lifeCatalog.filter((item) => {
+    if (currentShelfFilter === 'life' && currentLifeGenre !== 'all' && item.genre !== currentLifeGenre) {
+      return false;
+    }
+    if (!effectiveQNorm) return true;
+    return getLifeCatalogSearchableText(item).includes(effectiveQNorm);
+  });
+
+  if (isGlobalSearchMatch && filtered.length === 0) {
+    sec.classList.add('hidden');
+    return false;
+  }
+
+  sec.classList.remove('hidden');
+
+  if (chipsEl) {
+    const showChips = currentShelfFilter === 'life';
+    chipsEl.classList.toggle('hidden', !showChips);
+    if (showChips) {
+      const allBtn = `
+        <button type="button" onclick="setLifeGenre('all')"
+          class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+            currentLifeGenre === 'all'
+              ? 'bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950 shadow-sm'
+              : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+          }">
+          Todos (${lifeCatalog.length})
+        </button>
+      `;
+      const genreBtns = genres.map(([genre, total]) => `
+        <button type="button" onclick="setLifeGenre('${escapeHtml(genre)}')"
+          class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold transition ${
+            currentLifeGenre === genre
+              ? 'bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950 shadow-sm'
+              : 'bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+          }">
+          ${escapeHtml(genre)} (${total})
+        </button>
+      `).join('');
+      chipsEl.innerHTML = allBtn + genreBtns;
+    }
+  }
+
+  if (subtitleEl) {
+    subtitleEl.textContent = filtered.length === lifeCatalog.length
+      ? `${lifeCatalog.length} obras organizadas por gênero literário com compra direta na Amazon.`
+      : `Exibindo ${filtered.length} de ${lifeCatalog.length} obras no Acervo da Vida.`;
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = `
+      <div class="col-span-full bg-white dark:bg-stone-900 rounded-3xl border border-dashed border-stone-300 dark:border-stone-700 p-8 text-center text-sm text-stone-500">
+        Nenhuma obra encontrada neste filtro do Acervo da Vida.
+      </div>`;
+    if (paginationEl) paginationEl.classList.add('hidden');
+    return true;
+  }
+
+  const visibleSlice = filtered.slice(0, lifeVisibleLimit);
+  container.innerHTML = visibleSlice.map((item) => {
+    const amazonHref = buildAmazonUrl({ title: item.title, author: item.author });
+    const kindleHref = buildAmazonKindleBookUrl({ title: item.title, author: item.author });
+    return `
+      <article class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-3">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+              ${escapeHtml(item.genre)}
+            </span>
+            ${item.year ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400">${escapeHtml(item.year)}</span>` : ''}
+          </div>
+          <h3 class="font-serif font-bold text-base text-stone-900 dark:text-white leading-snug">
+            ${escapeHtml(item.title)}
+          </h3>
+          <p class="text-xs text-stone-500 dark:text-stone-400">
+            ${escapeHtml(item.author)}${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}
+          </p>
+        </div>
+
+        <div class="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-2">
+          <a href="${escapeHtml(amazonHref)}" target="_blank" rel="noopener noreferrer"
+            class="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-xs shadow-2xs transition">
+            <span>🛒 Comprar na Amazon</span>
+          </a>
+          <a href="${escapeHtml(kindleHref)}" target="_blank" rel="noopener noreferrer"
+            class="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-xs font-semibold transition"
+            title="Buscar versão Kindle na Amazon">
+            <span>📱 Kindle</span>
+          </a>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  if (paginationEl) {
+    const remaining = filtered.length - visibleSlice.length;
+    if (remaining > 0) {
+      paginationEl.classList.remove('hidden');
+      paginationEl.innerHTML = `
+        <button type="button" onclick="showMoreLifeCatalog()"
+          class="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-stone-950 text-xs sm:text-sm font-bold shadow-sm transition">
+          Carregar mais (${Math.min(60, remaining)} de ${remaining} restantes)
+        </button>
+        <button type="button" onclick="showAllLifeCatalog()"
+          class="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-xs sm:text-sm font-semibold transition">
+          Mostrar todas (${filtered.length})
+        </button>
+      `;
+    } else {
+      paginationEl.classList.add('hidden');
+      paginationEl.innerHTML = '';
+    }
+  }
+
+  return true;
 }
 
 function renderReadingCards(books) {
@@ -6651,6 +7085,283 @@ window.deleteBook = async function (bookId) {
 };
 
 /* ==========================================================================
+   PAINEL ADMIN — ACERVO DA VIDA (CATÁLOGO POR GÊNERO + CSV)
+   ========================================================================== */
+function parseCsvRows(csvText) {
+  const text = String(csvText || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field.trim());
+      if (row.some((cell) => cell !== '')) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field.trim());
+  if (row.some((cell) => cell !== '')) rows.push(row);
+  return rows;
+}
+
+function parseLifeCatalogCsv(csvText) {
+  const rows = parseCsvRows(csvText);
+  const items = [];
+  const seen = new Set();
+  let skipped = 0;
+  let colMap = null;
+
+  for (const r of rows) {
+    const joinedNorm = normalizeSearchText(r.join(' '));
+    if (!joinedNorm) continue;
+    if (joinedNorm.includes('catalogo organizado por genero')) break;
+
+    const rNorm = r.map((c) => normalizeSearchText(c));
+    const titleHeaderIdx = rNorm.findIndex((c) => c === 'titulo da obra' || c === 'titulo' || c === 'title');
+    if (titleHeaderIdx !== -1) {
+      colMap = {
+        title: titleHeaderIdx,
+        author: rNorm.findIndex((c) => c.startsWith('autor') || c === 'author'),
+        genre: rNorm.findIndex((c) => c.startsWith('genero') || c === 'genre'),
+        subgenre: rNorm.findIndex((c) => c.startsWith('subgenero') || c.includes('categoria')),
+        year: rNorm.findIndex((c) => c.startsWith('ano') || c.includes('serie') || c.includes('observ'))
+      };
+      continue;
+    }
+
+    if (joinedNorm.includes('catalogo completo') || joinedNorm.includes('lista detalhada')) {
+      continue;
+    }
+
+    let title = '';
+    let author = '';
+    let genre = '';
+    let subgenre = '';
+    let year = '';
+
+    if (colMap) {
+      title = r[colMap.title] || '';
+      author = colMap.author !== -1 ? (r[colMap.author] || '') : '';
+      genre = colMap.genre !== -1 ? (r[colMap.genre] || '') : '';
+      subgenre = colMap.subgenre !== -1 ? (r[colMap.subgenre] || '') : '';
+      year = colMap.year !== -1 ? (r[colMap.year] || '') : '';
+    } else if (r.length >= 4 && /^\d+$/.test(r[0])) {
+      title = r[1] || '';
+      author = r[2] || '';
+      genre = r[3] || '';
+      subgenre = r[4] || '';
+      year = r[5] || '';
+    } else if (r.length >= 2) {
+      title = r[0] || '';
+      author = r[1] || '';
+      genre = r[2] || 'Geral';
+      subgenre = r[3] || '';
+      year = r[4] || '';
+    }
+
+    const clean = sanitizeLifeCatalogItem({ title, author, genre, subgenre, year });
+    if (!clean) {
+      skipped++;
+      continue;
+    }
+    const secErr = findProhibitedContentReason(`${clean.title} ${clean.author} ${clean.genre} ${clean.subgenre}`);
+    if (secErr) {
+      skipped++;
+      continue;
+    }
+
+    const key = `${normalizeSearchText(clean.title)}|${normalizeSearchText(clean.author)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(clean);
+  }
+
+  return { items: sanitizeLifeCatalog(items), skipped };
+}
+
+function renderAdminLifeCatalog(filterTerm) {
+  const listEl = document.getElementById('admin-life-list');
+  const countEl = document.getElementById('admin-life-count');
+  const lifeCatalog = Array.isArray(appState?.profile?.lifeCatalog) ? appState.profile.lifeCatalog : [];
+  if (countEl) countEl.textContent = String(lifeCatalog.length);
+  if (!listEl) return;
+
+  const searchInput = document.getElementById('admin-life-search');
+  const qNorm = normalizeSearchText(filterTerm !== undefined ? filterTerm : (searchInput ? searchInput.value : ''));
+
+  const indexed = lifeCatalog
+    .map((item, index) => ({ item, index }))
+    .filter(({ item }) => !qNorm || getLifeCatalogSearchableText(item).includes(qNorm));
+
+  if (indexed.length === 0) {
+    listEl.innerHTML = '<p class="py-6 text-center text-sm text-stone-400">Nenhuma obra no Acervo da Vida ainda. Importe uma planilha CSV ou adicione acima.</p>';
+    return;
+  }
+
+  const visible = indexed.slice(0, 50);
+  const extraNotice = indexed.length > visible.length
+    ? `<p class="pt-3 text-center text-xs text-stone-400">Exibindo ${visible.length} de ${indexed.length} obras. Use a busca acima para localizar um título específico.</p>`
+    : '';
+
+  listEl.innerHTML = visible.map(({ item, index }) => `
+    <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <div class="min-w-0">
+        <p class="font-bold text-sm text-stone-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
+        <p class="text-xs text-stone-500 dark:text-stone-400 truncate">
+          ${escapeHtml(item.author)} • <span class="text-amber-700 dark:text-amber-400 font-semibold">${escapeHtml(item.genre)}</span>${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}${item.year ? ` (${escapeHtml(item.year)})` : ''}
+        </p>
+      </div>
+      <button type="button" onclick="removeLifeBook(${index})"
+        class="shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-semibold transition">
+        Remover
+      </button>
+    </div>
+  `).join('') + extraNotice;
+}
+
+window.handleImportLifeCatalogCsv = function (event) {
+  const file = event?.target?.files?.[0];
+  if (!file) return;
+  if (!authSession) {
+    openAuthModal('login');
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = async function (evt) {
+    const csvText = String(evt?.target?.result || '');
+    const { items } = parseLifeCatalogCsv(csvText);
+    if (items.length === 0) {
+      showToast('Nenhuma obra válida encontrada no CSV.', '⚠️');
+      event.target.value = '';
+      return;
+    }
+
+    const current = Array.isArray(appState.profile?.lifeCatalog) ? appState.profile.lifeCatalog : [];
+    const merged = sanitizeLifeCatalog([...current, ...items]);
+    appState.profile = sanitizeProfile({
+      ...appState.profile,
+      lifeCatalog: merged,
+      lifeCatalogCustomized: true
+    });
+    commitWorkingStateToOwnerAccount();
+    renderAll();
+    showToast(`${items.length} obras importadas para o Acervo da Vida (${merged.length} no total)!`, '🏛️');
+    event.target.value = '';
+    await syncProfileInBackground();
+  };
+  reader.readAsText(file, 'utf-8');
+};
+
+window.handleAddLifeBook = async function (event) {
+  event.preventDefault();
+  if (!authSession) {
+    openAuthModal('login');
+    return;
+  }
+  const title = document.getElementById('life-title')?.value.trim() || '';
+  const author = document.getElementById('life-author')?.value.trim() || '';
+  const genre = document.getElementById('life-genre')?.value.trim() || 'Geral';
+  const subgenre = document.getElementById('life-subgenre')?.value.trim() || '';
+  const year = document.getElementById('life-year')?.value.trim() || '';
+  if (!title || !author) return;
+
+  const errMsg = findProhibitedContentReason(`${title} ${author} ${genre} ${subgenre}`);
+  if (errMsg) {
+    showToast(errMsg, '🛡️');
+    return;
+  }
+
+  const current = Array.isArray(appState.profile?.lifeCatalog) ? appState.profile.lifeCatalog : [];
+  const next = sanitizeLifeCatalog([{ title, author, genre, subgenre, year }, ...current]);
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    lifeCatalog: next,
+    lifeCatalogCustomized: true
+  });
+
+  commitWorkingStateToOwnerAccount();
+  document.getElementById('life-add-form')?.reset();
+  renderAll();
+  showToast(`"${title}" adicionado ao Acervo da Vida!`, '🏛️');
+  await syncProfileInBackground();
+};
+
+window.removeLifeBook = async function (index) {
+  const current = Array.isArray(appState.profile?.lifeCatalog) ? [...appState.profile.lifeCatalog] : [];
+  if (index < 0 || index >= current.length) return;
+  const removed = current[index];
+  current.splice(index, 1);
+
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    lifeCatalog: current,
+    lifeCatalogCustomized: true
+  });
+  commitWorkingStateToOwnerAccount();
+  renderAll();
+  showToast(`"${removed.title}" removido do Acervo da Vida.`, '🗑️');
+  await syncProfileInBackground();
+};
+
+window.clearLifeCatalog = async function () {
+  if (!window.confirm('Remover todas as obras do seu Acervo da Vida?')) return;
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    lifeCatalog: [],
+    lifeCatalogCustomized: true
+  });
+  commitWorkingStateToOwnerAccount();
+  renderAll();
+  showToast('Acervo da Vida limpo.', '🗑️');
+  await syncProfileInBackground();
+};
+
+window.exportLifeCatalogCsv = function () {
+  const lifeCatalog = Array.isArray(appState.profile?.lifeCatalog) ? appState.profile.lifeCatalog : [];
+  if (lifeCatalog.length === 0) {
+    showToast('Seu Acervo da Vida está vazio.', 'ℹ️');
+    return;
+  }
+  const csvEsc = (v) => `"${String(v || '').replace(/"/g, '""')}"`;
+  const lines = ['Nº,Título da Obra,Autor / Autora,Gênero Literário,Subgênero / Categoria,Ano / Série / Observações'];
+  lifeCatalog.forEach((b, i) => {
+    lines.push([i + 1, csvEsc(b.title), csvEsc(b.author), csvEsc(b.genre), csvEsc(b.subgenre), csvEsc(b.year)].join(','));
+  });
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `acervo-da-vida-${getCleanUsername()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Planilha CSV exportada!', '📥');
+};
+
+/* ==========================================================================
    PAINEL ADMIN — SUB-ABA 3: PERFIL & CLUBES
    ========================================================================== */
 function populateAdminProfileForm() {
@@ -6791,7 +7502,9 @@ window.handleSaveProfile = async function (event) {
     readingSetup: document.getElementById('cfg-reading-setup')?.value || '',
     following: appState.profile?.following || [],
     blockedUsers: appState.profile?.blockedUsers || [],
-    commentsDisabled: Boolean(document.getElementById('cfg-comments-disabled')?.checked)
+    commentsDisabled: Boolean(document.getElementById('cfg-comments-disabled')?.checked),
+    lifeCatalog: appState.profile?.lifeCatalog || [],
+    lifeCatalogCustomized: Boolean(appState.profile?.lifeCatalogCustomized)
   });
 
   // Se estiver editando a conta padrão (@leitoracriativa) com outro @username, preserva o perfil padrão e cria um novo separado
@@ -7066,7 +7779,9 @@ function hydrateFromSsrData() {
     readingSetup: unpacked.readingSetup,
     following: unpacked.following,
     blockedUsers: unpacked.blockedUsers,
-    commentsDisabled: unpacked.commentsDisabled
+    commentsDisabled: unpacked.commentsDisabled,
+    lifeCatalog: unpacked.lifeCatalog,
+    lifeCatalogCustomized: unpacked.lifeCatalogCustomized
   });
 
   const hydratedAcc = {
@@ -7109,6 +7824,7 @@ function renderAll() {
     updateStructuredDataJsonLd();
   }
   if (document.getElementById('admin-catalog-list')) renderAdminCatalog();
+  if (document.getElementById('admin-life-list')) renderAdminLifeCatalog();
   if (document.getElementById('cfg-name')) populateAdminProfileForm();
   if (document.getElementById('admin-clubs-list')) renderAdminClubs();
   if (document.getElementById('admin-blocked-users-list')) renderAdminBlockedUsers();
@@ -7127,7 +7843,7 @@ async function initApp() {
   const requestedUser = getRequestedUsernameFromUrl() || ssrUsername;
 
   if (requestedUser && !onDashboard && !ssrUsername && !isSupabaseConfigured()) {
-    const localAcc = findLocalAccountByUsername(requestedUser);
+    const localAcc = findLocalAccountByUsername(requestedUser) || getOrCreatePresetShowcaseAccount(requestedUser);
     if (localAcc) {
       loadAccountIntoWorkingState(localAcc);
     }
@@ -7159,6 +7875,10 @@ async function initApp() {
     if (window.location.hash === '#/admin') {
       window.location.href = getDashboardUrl();
       return;
+    }
+    if (requestedUser && !findLocalAccountByUsername(requestedUser)) {
+      const presetAcc = getOrCreatePresetShowcaseAccount(requestedUser);
+      if (presetAcc) loadAccountIntoWorkingState(presetAcc);
     }
     switchMainView('public');
     if (isSupabaseConfigured()) {

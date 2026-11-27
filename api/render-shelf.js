@@ -102,11 +102,19 @@ function buildAmazonBookUrl(book) {
 function extractAccountMeta(rawClubs) {
   const arr = Array.isArray(rawClubs) ? rawClubs : [];
   let superIndicoIds = [];
+  let lifeCatalogCount = 0;
+  let lifeCatalogCustomized = false;
   const visibleClubs = [];
   for (const item of arr) {
     if (item && item._meta === META_CLUB_KEY) {
       if (Array.isArray(item.superIndicoIds)) {
         superIndicoIds = item.superIndicoIds.map((id) => String(id));
+      }
+      if (Array.isArray(item.lifeCatalog)) {
+        lifeCatalogCount = item.lifeCatalog.length;
+      }
+      if (typeof item.lifeCatalogCustomized === 'boolean') {
+        lifeCatalogCustomized = item.lifeCatalogCustomized;
       }
       continue;
     }
@@ -114,7 +122,24 @@ function extractAccountMeta(rawClubs) {
       visibleClubs.push(item);
     }
   }
-  return { superIndicoIds, visibleClubs };
+  return { superIndicoIds, lifeCatalogCount, lifeCatalogCustomized, visibleClubs };
+}
+
+function loadPresetLifeCatalogCount(cleanUser) {
+  if (cleanUser !== 'mona_vasco') return 0;
+  const candidates = [
+    path.join(process.cwd(), 'data', 'acervo-mona_vasco.json'),
+    path.join(__dirname, '..', 'data', 'acervo-mona_vasco.json')
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (Array.isArray(parsed)) return parsed.length;
+      }
+    } catch (_) {}
+  }
+  return 0;
 }
 
 function loadTemplateHtml() {
@@ -169,13 +194,32 @@ async function fetchShelfData(targetUsername) {
   }
 
   if (!profile) {
+    if (cleanUser === 'mona_vasco') {
+      return {
+        found: false,
+        profile: {
+          id: 'preset_mona_vasco',
+          name: 'Mona Vasco',
+          username: 'mona_vasco',
+          bio: 'Acervo literário com os livros marcantes da vida inteira organizados por gênero.',
+          avatar_url: '',
+          instagram_url: '',
+          clubs: []
+        },
+        books: [],
+        comments: [],
+        superIndicoIds: [],
+        lifeCount: loadPresetLifeCatalogCount('mona_vasco')
+      };
+    }
     if (!targetUsername || cleanUser === 'leitoracriativa') {
       return {
         found: false,
         profile: FALLBACK_SHOWCASE.profile,
         books: FALLBACK_SHOWCASE.books,
         comments: [],
-        superIndicoIds: ['book_tudo_e_rio']
+        superIndicoIds: ['book_tudo_e_rio'],
+        lifeCount: 0
       };
     }
     return null;
@@ -183,6 +227,9 @@ async function fetchShelfData(targetUsername) {
 
   const meta = extractAccountMeta(profile.clubs);
   const superSet = new Set(meta.superIndicoIds);
+  const lifeCount = meta.lifeCatalogCount > 0 || meta.lifeCatalogCustomized
+    ? meta.lifeCatalogCount
+    : loadPresetLifeCatalogCount(cleanUser);
 
   const rawBooks = await supabaseGet(
     `books?user_id=eq.${encodeURIComponent(profile.id)}&select=*&order=created_at.desc`
@@ -353,9 +400,16 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
   const curatorName = profile.name || `@${cleanUser}`;
   const pageTitle = `${curatorName} (@${cleanUser}) — Estante de Livros | Na Minha Estante`;
   const bookCount = (books || []).length;
+  const metaFromProfile = extractAccountMeta(profile.clubs);
+  const lifeCount = typeof shelfData.lifeCount === 'number'
+    ? shelfData.lifeCount
+    : (metaFromProfile.lifeCatalogCount > 0 || metaFromProfile.lifeCatalogCustomized
+        ? metaFromProfile.lifeCatalogCount
+        : loadPresetLifeCatalogCount(cleanUser));
+  const lifeSuffix = lifeCount > 0 ? ` e ${lifeCount} obras no Acervo da Vida` : '';
   const descRaw = (profile.bio && profile.bio.trim())
-    ? `${profile.bio.trim()} (${bookCount} livros indicados por @${cleanUser})`
-    : `Confira as leituras atuais, resenhas e livros favoritos de ${curatorName} (@${cleanUser}) no Na Minha Estante.`;
+    ? `${profile.bio.trim()} (${bookCount} livros indicados${lifeSuffix} por @${cleanUser})`
+    : `Confira as leituras atuais, resenhas e indicações${lifeSuffix} de ${curatorName} (@${cleanUser}) no Na Minha Estante.`;
   const metaDesc = descRaw.slice(0, 160);
   const shelfUrl = `${origin}/${encodeURIComponent(cleanUser)}`;
   const ogImage = chooseOgImage(profile, books);
@@ -406,10 +460,12 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
   html = html.replace(/(<span id="profile-username-badge"[^>]*>)[\s\S]*?(<\/span>)/i, `$1@${escapeHtml(cleanUser)}$2`);
   html = html.replace(/(<p id="profile-bio"[^>]*>)[\s\S]*?(<\/p>)/i, `$1${escapeHtml(profile.bio || '')}$2`);
   html = html.replace(/(<strong id="profile-books-total-count"[^>]*>)[^<]*(<\/strong>)/i, `$1${bookCount}$2`);
+  html = html.replace(/(<strong id="profile-life-books-count"[^>]*>)[^<]*(<\/strong>)/i, `$1${lifeCount}$2`);
   html = html.replace(/(<span id="count-all"[^>]*>)[^<]*(<\/span>)/i, `$1${bookCount}$2`);
   html = html.replace(/(<span id="count-reading"[^>]*>)[^<]*(<\/span>)/i, `$1${readingBooks.length}$2`);
   html = html.replace(/(<span id="count-read"[^>]*>)[^<]*(<\/span>)/i, `$1${readBooks.length}$2`);
   html = html.replace(/(<span id="count-wishlist"[^>]*>)[^<]*(<\/span>)/i, `$1${wishlistBooks.length}$2`);
+  html = html.replace(/(<span id="count-life"[^>]*>)[^<]*(<\/span>)/i, `$1${lifeCount}$2`);
 
   html = html.replace(
     '<div id="reading-books-container" class="space-y-4"></div>',

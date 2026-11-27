@@ -336,6 +336,11 @@
             <i data-lucide="book-open" class="w-4 h-4"></i>
             <span>Gerenciar Acervo (<span id="admin-books-count">0</span>)</span>
           </button>
+          <button type="button" data-admin-tab="life" onclick="switchAdminTab('life')"
+            class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+            <span>🏛️</span>
+            <span>Acervo da Vida (<span id="admin-life-count">0</span>)</span>
+          </button>
           <button type="button" data-admin-tab="profile" onclick="switchAdminTab('profile')"
             class="admin-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
             <i data-lucide="user-cog" class="w-4 h-4"></i>
@@ -535,6 +540,84 @@
         </div>
 
         <div id="admin-catalog-list" class="divide-y divide-stone-100 dark:divide-stone-800"></div>
+      </div>
+
+      <!-- SUB-ABA 2B: Acervo da Vida (Catálogo Especial por Gênero) -->
+      <div id="admin-panel-life" class="admin-panel hidden space-y-6">
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="font-serif text-xl font-bold flex items-center gap-2">
+                <span>🏛️</span> Acervo da Vida
+              </h2>
+              <p class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+                Gerencie sua lista histórica de leituras organizadas por gênero. Importe planilhas CSV (<code class="text-[11px]">Título, Autor, Gênero, Subgênero, Ano</code>) ou adicione obras manualmente.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <label for="life-csv-file"
+                class="cursor-pointer px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+                <span>Importar CSV</span>
+                <input id="life-csv-file" type="file" accept=".csv,text/csv" class="hidden" onchange="handleImportLifeCatalogCsv(event)" />
+              </label>
+              <button type="button" onclick="exportLifeCatalogCsv()"
+                class="px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>Exportar CSV</span>
+              </button>
+              <button type="button" onclick="clearLifeCatalog()"
+                class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-semibold transition">
+                Limpar Tudo
+              </button>
+            </div>
+          </div>
+
+          <!-- Adicionar 1 obra ao Acervo da Vida -->
+          <form id="life-add-form" onsubmit="handleAddLifeBook(event)" class="pt-3 border-t border-stone-100 dark:border-stone-800 grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-4">
+              <label for="life-title" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Título da Obra *</label>
+              <input id="life-title" type="text" required placeholder="Ex: Dom Casmurro"
+                class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="life-author" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Autor(a) *</label>
+              <input id="life-author" type="text" required placeholder="Ex: Machado de Assis"
+                class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="life-genre" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Gênero Literário</label>
+              <input id="life-genre" type="text" placeholder="Ex: Literatura Brasileira"
+                class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-2">
+              <label for="life-year" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Ano / Série</label>
+              <input id="life-year" type="text" placeholder="Ex: 1899"
+                class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-9">
+              <label for="life-subgenre" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Subgênero / Observação (opcional)</label>
+              <input id="life-subgenre" type="text" placeholder="Ex: Clássico Nacional"
+                class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+            </div>
+            <div class="sm:col-span-3 flex items-end">
+              <button type="submit"
+                class="w-full px-4 py-2 rounded-xl bg-forest-600 hover:bg-forest-700 text-white text-sm font-semibold transition">
+                + Adicionar ao Acervo
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h3 class="font-serif text-lg font-bold">Obras no Acervo da Vida</h3>
+            <input id="admin-life-search" type="search" placeholder="Buscar título, autor ou gênero..."
+              oninput="renderAdminLifeCatalog(this.value)"
+              class="w-full sm:w-72 px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm" />
+          </div>
+          <div id="admin-life-list" class="divide-y divide-stone-100 dark:divide-stone-800"></div>
+        </div>
       </div>
 
       <!-- SUB-ABA 3: Perfil, Clubes & Moderação -->

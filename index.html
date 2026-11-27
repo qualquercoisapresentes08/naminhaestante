@@ -347,6 +347,12 @@
                 <strong id="profile-books-total-count" class="text-stone-900 dark:text-white">0</strong>
                 <span id="profile-books-total-label">livros</span>
               </span>
+              <button id="profile-life-books-pill" type="button" onclick="setShelfFilter('life')"
+                class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-semibold transition">
+                <span>🏛️</span>
+                <strong id="profile-life-books-count" class="text-stone-900 dark:text-white">0</strong>
+                <span>no Acervo da Vida</span>
+              </button>
               <a id="profile-reading-setup-badge" href="#" target="_blank" rel="noopener noreferrer"
                 title="Ver recomendação de leitura na Amazon"
                 class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:hover:bg-amber-900/60 border border-amber-200/80 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 font-semibold transition">
@@ -445,6 +451,10 @@
             class="shelf-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition">
             🎯 Quero Ler (<span id="count-wishlist">0</span>)
           </button>
+          <button id="tab-shelf-life" type="button" data-filter="life" onclick="setShelfFilter('life')"
+            class="hidden shelf-tab shrink-0 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition">
+            🏛️ Acervo da Vida (<span id="count-life">0</span>)
+          </button>
         </div>
 
         <div class="relative w-full md:w-64 shrink-0">
@@ -496,6 +506,57 @@
           </div>
         </div>
         <div id="wishlist-books-container" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+      </section>
+
+      <!-- Card Resumo do Acervo da Vida (exibido na visão "Todas") -->
+      <div id="life-catalog-summary-card" class="hidden rounded-3xl bg-gradient-to-br from-amber-50/80 via-white to-paper-100 dark:from-amber-950/20 dark:via-stone-900 dark:to-stone-900 border border-amber-200/80 dark:border-amber-800/60 p-5 sm:p-6 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1">
+            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+              <span>🏛️</span>
+              <span>Coleção Histórica do Curador</span>
+            </span>
+            <h2 class="font-serif text-xl sm:text-2xl font-bold text-stone-900 dark:text-white">
+              Acervo da Vida (<span id="life-summary-count">0</span> obras)
+            </h2>
+            <p id="life-summary-subtitle" class="text-xs sm:text-sm text-stone-600 dark:text-stone-300">
+              Livros marcantes catalogados por gênero ao longo de toda a trajetória literária.
+            </p>
+          </div>
+          <button type="button" onclick="setShelfFilter('life')"
+            class="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-amber-500 dark:hover:bg-amber-400 text-white dark:text-stone-950 text-xs sm:text-sm font-bold shadow-sm transition">
+            <span>Explorar Acervo Completo →</span>
+          </button>
+        </div>
+        <div id="life-summary-genres" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- Prateleira 4: 🏛️ Acervo da Vida (Catálogo por Gênero) -->
+      <section id="section-life-catalog" class="hidden space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-serif text-xl sm:text-2xl font-bold text-stone-900 dark:text-white flex items-center gap-2">
+              <span>🏛️</span> Acervo da Vida
+            </h2>
+            <p id="life-catalog-subtitle" class="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+              Catálogo completo organizado por gênero literário com links diretos na Amazon.
+            </p>
+          </div>
+          <div class="relative w-full sm:w-72 shrink-0">
+            <i data-lucide="search" class="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input id="life-search-input" type="text" placeholder="Filtrar no Acervo da Vida..."
+              oninput="handleLifeCatalogSearch(this.value)"
+              class="w-full pl-9 pr-8 py-2 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40 focus:border-amber-500 transition" />
+            <button id="btn-clear-life-search" type="button" onclick="clearLifeCatalogSearch()"
+              class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div id="life-genre-chips" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
+        <div id="life-catalog-container" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        <div id="life-catalog-pagination" class="hidden pt-2 flex flex-wrap items-center justify-center gap-2"></div>
       </section>
 
       <!-- Estado vazio para busca sem resultados -->
