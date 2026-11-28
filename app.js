@@ -205,11 +205,13 @@ let currentMainView = 'public'; // 'public' | 'admin'
 let currentAdminTab = 'add'; // 'add' | 'catalog' | 'life' | 'profile' | 'database'
 let currentShelfFilter = 'all'; // 'all' | 'reading' | 'read' | 'wishlist' | 'life'
 let publicSearchTerm = '';
+const PRESET_LIFE_CATALOG_VERSION = '20261128c';
 const PRESET_LIFE_CATALOG_FILES = {
   mona_vasco: 'data/acervo-mona_vasco.json'
 };
 const presetLifeCatalogCache = {};
 const presetLifeCatalogPending = {};
+const presetLifeCoversHydrated = {};
 let currentLifeGenre = 'all';
 let lifeSearchTerm = '';
 let lifeVisibleLimit = 60;
@@ -1926,11 +1928,19 @@ function loadAccountIntoWorkingState(account) {
   if (!profile.readingSetup && unpacked.readingSetup) {
     profile.readingSetup = unpacked.readingSetup;
   }
-  if (profile.lifeCatalog.length === 0 && PRESET_LIFE_CATALOG_FILES[profile.username] && !profile.lifeCatalogCustomized) {
+  if (PRESET_LIFE_CATALOG_FILES[profile.username]) {
     const cached = presetLifeCatalogCache[profile.username];
     if (Array.isArray(cached) && cached.length > 0) {
-      profile.lifeCatalog = cached.map((item) => ({ ...item }));
-      if (account.profile) account.profile.lifeCatalog = profile.lifeCatalog.map((item) => ({ ...item }));
+      if (profile.lifeCatalog.length === 0 && !profile.lifeCatalogCustomized) {
+        profile.lifeCatalog = cached.map((item) => ({ ...item }));
+        if (account.profile) account.profile.lifeCatalog = profile.lifeCatalog.map((item) => ({ ...item }));
+      } else if (profile.lifeCatalog.length > 0 && profile.lifeCatalog.some((b) => !b.coverUrl)) {
+        const { merged, updatedCount } = mergePresetLifeCovers(profile.lifeCatalog, cached);
+        if (updatedCount > 0) {
+          profile.lifeCatalog = merged;
+          if (account.profile) account.profile.lifeCatalog = merged.map((item) => ({ ...item }));
+        }
+      }
     }
   }
   appState.profile = { ...profile };
@@ -2261,21 +2271,69 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
   return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, lifeCatalog, lifeCatalogCustomized, passwordHash };
 }
 
+function mergePresetLifeCovers(existingList = [], presetItems = []) {
+  const coverMap = new Map();
+  for (const b of (Array.isArray(presetItems) ? presetItems : [])) {
+    if (!b || !b.coverUrl) continue;
+    const key = `${normalizeSearchText(b.title)}|${normalizeSearchText(b.author)}`;
+    if (!coverMap.has(key)) coverMap.set(key, b.coverUrl);
+  }
+  let updatedCount = 0;
+  const merged = (Array.isArray(existingList) ? existingList : []).map((item) => {
+    if (!item || item.coverUrl) return item;
+    const key = `${normalizeSearchText(item.title)}|${normalizeSearchText(item.author)}`;
+    const matchedCover = coverMap.get(key);
+    if (!matchedCover) return item;
+    updatedCount += 1;
+    return { ...item, coverUrl: matchedCover };
+  });
+  return { merged, updatedCount };
+}
+
 async function ensurePresetLifeCatalogForAccount(account) {
   const slug = normalizeUsername(account?.profile?.username);
   const filePath = PRESET_LIFE_CATALOG_FILES[slug];
   if (!slug || !filePath) return;
-  if (account?.profile?.lifeCatalogCustomized) return;
-  if (Array.isArray(account?.profile?.lifeCatalog) && account.profile.lifeCatalog.length > 0) return;
+
+  const existing = Array.isArray(account?.profile?.lifeCatalog) ? account.profile.lifeCatalog : [];
+  const needsInitialLoad = !account?.profile?.lifeCatalogCustomized && existing.length === 0;
+  const needsCoverBackfill = existing.length > 0 && !presetLifeCoversHydrated[slug] && existing.some((b) => !b.coverUrl);
+  if (!needsInitialLoad && !needsCoverBackfill) return;
 
   const applyItems = (items) => {
+    presetLifeCoversHydrated[slug] = true;
     if (!Array.isArray(items) || items.length === 0) return;
-    if (account.profile && !account.profile.lifeCatalogCustomized && (!account.profile.lifeCatalog || account.profile.lifeCatalog.length === 0)) {
-      account.profile.lifeCatalog = items.map((b) => ({ ...b }));
+
+    let didChange = false;
+    if (account.profile) {
+      if (!account.profile.lifeCatalogCustomized && (!account.profile.lifeCatalog || account.profile.lifeCatalog.length === 0)) {
+        account.profile.lifeCatalog = items.map((b) => ({ ...b }));
+        didChange = true;
+      } else if (Array.isArray(account.profile.lifeCatalog) && account.profile.lifeCatalog.some((b) => !b.coverUrl)) {
+        const { merged, updatedCount } = mergePresetLifeCovers(account.profile.lifeCatalog, items);
+        if (updatedCount > 0) {
+          account.profile.lifeCatalog = merged;
+          didChange = true;
+        }
+      }
     }
-    if (normalizeUsername(appState?.profile?.username) === slug && !appState.profile.lifeCatalogCustomized) {
-      if (!Array.isArray(appState.profile.lifeCatalog) || appState.profile.lifeCatalog.length === 0) {
+
+    if (normalizeUsername(appState?.profile?.username) === slug) {
+      if (!appState.profile.lifeCatalogCustomized && (!Array.isArray(appState.profile.lifeCatalog) || appState.profile.lifeCatalog.length === 0)) {
         appState.profile.lifeCatalog = items.map((b) => ({ ...b }));
+        didChange = true;
+      } else if (Array.isArray(appState.profile.lifeCatalog) && appState.profile.lifeCatalog.some((b) => !b.coverUrl)) {
+        const { merged, updatedCount } = mergePresetLifeCovers(appState.profile.lifeCatalog, items);
+        if (updatedCount > 0) {
+          appState.profile.lifeCatalog = merged;
+          didChange = true;
+        }
+      }
+    }
+
+    if (didChange) {
+      if (typeof saveState === 'function') saveState();
+      if (normalizeUsername(appState?.profile?.username) === slug) {
         if (document.getElementById('reading-books-container')) {
           renderPublicShelf();
         }
@@ -2304,7 +2362,8 @@ async function ensurePresetLifeCatalogForAccount(account) {
         ? (isPrettyRoutesEnvironment() ? `/${filePath}` : filePath)
         : '';
       if (!fetchUrl) return [];
-      const res = await fetch(fetchUrl);
+      const separator = fetchUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${fetchUrl}${separator}v=${PRESET_LIFE_CATALOG_VERSION}`, { cache: 'no-cache' });
       if (!res.ok) return [];
       const parsed = await res.json();
       const sanitized = sanitizeLifeCatalog(parsed);
