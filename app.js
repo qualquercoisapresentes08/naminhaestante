@@ -1707,22 +1707,25 @@ function sanitizeLifeCatalogItem(item) {
   let rawGenre = '';
   let rawSubgenre = '';
   let rawYear = '';
+  let rawCover = '';
   if (Array.isArray(item)) {
-    [rawTitle = '', rawAuthor = '', rawGenre = '', rawSubgenre = '', rawYear = ''] = item;
+    [rawTitle = '', rawAuthor = '', rawGenre = '', rawSubgenre = '', rawYear = '', rawCover = ''] = item;
   } else if (typeof item === 'object') {
     rawTitle = item.title ?? item.t ?? '';
     rawAuthor = item.author ?? item.a ?? '';
     rawGenre = item.genre ?? item.g ?? '';
     rawSubgenre = item.subgenre ?? item.s ?? '';
     rawYear = item.year ?? item.y ?? '';
+    rawCover = item.coverUrl ?? item.c ?? '';
   }
   const title = String(rawTitle || '').trim();
   const author = String(rawAuthor || '').trim() || 'Autor desconhecido';
   const genre = String(rawGenre || '').trim() || 'Geral';
   const subgenre = String(rawSubgenre || '').trim();
   const year = String(rawYear || '').trim();
+  const safeCover = safeExternalHttpUrl(rawCover).replace(/^http:\/\//i, 'https://');
   if (!title) return null;
-  return { title, author, genre, subgenre, year };
+  return { title, author, genre, subgenre, year, coverUrl: safeCover };
 }
 
 function sanitizeLifeCatalog(list) {
@@ -2201,7 +2204,11 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
     ...(blockedUsers.length > 0 ? { blockedUsers } : {}),
     ...(commentsDisabled ? { commentsDisabled: true } : {}),
     ...(superIndicoIds.length > 0 ? { superIndicoIds } : {}),
-    ...(lifeCatalog.length > 0 ? { lifeCatalog: lifeCatalog.map((b) => [b.title, b.author, b.genre, b.subgenre, b.year]) } : {}),
+    ...(lifeCatalog.length > 0 ? {
+      lifeCatalog: lifeCatalog.map((b) => (b.coverUrl
+        ? [b.title, b.author, b.genre, b.subgenre, b.year, b.coverUrl]
+        : [b.title, b.author, b.genre, b.subgenre, b.year]))
+    } : {}),
     ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {}),
     ...(passwordHash ? { passwordHash } : {})
   };
@@ -5155,6 +5162,12 @@ window.showAllLifeCatalog = function () {
   renderPublicShelf();
 };
 
+window.handleLifeCoverError = function (img) {
+  if (!img || img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = buildFallbackCoverDataUri(img.dataset.coverTitle || '', img.dataset.coverAuthor || '');
+};
+
 function renderLifeCatalogSection(lifeCatalog = [], publicQNorm = '') {
   const sec = document.getElementById('section-life-catalog');
   const chipsEl = document.getElementById('life-genre-chips');
@@ -5245,21 +5258,29 @@ function renderLifeCatalogSection(lifeCatalog = [], publicQNorm = '') {
   container.innerHTML = visibleSlice.map((item) => {
     const amazonHref = buildAmazonUrl({ title: item.title, author: item.author });
     const kindleHref = buildAmazonKindleBookUrl({ title: item.title, author: item.author });
+    const coverSrc = item.coverUrl || buildFallbackCoverDataUri(item.title, item.author);
     return `
       <article class="bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 rounded-2xl p-4 shadow-2xs flex flex-col justify-between gap-3">
-        <div class="space-y-1.5 min-w-0">
-          <div class="flex flex-wrap items-center gap-1.5">
-            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
-              ${escapeHtml(item.genre)}
-            </span>
-            ${item.year ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400">${escapeHtml(item.year)}</span>` : ''}
+        <div class="flex gap-3.5 items-start min-w-0">
+          <div class="w-16 sm:w-[72px] shrink-0 aspect-[2/3] rounded-xl overflow-hidden bg-stone-100 dark:bg-stone-800 shadow-book book-spine-effect">
+            <img src="${escapeHtml(coverSrc)}" alt="Capa de ${escapeHtml(item.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+              data-cover-title="${escapeHtml(item.title)}" data-cover-author="${escapeHtml(item.author)}"
+              onerror="handleLifeCoverError(this)" class="w-full h-full object-cover" />
           </div>
-          <h3 class="font-serif font-bold text-base text-stone-900 dark:text-white leading-snug">
-            ${escapeHtml(item.title)}
-          </h3>
-          <p class="text-xs text-stone-500 dark:text-stone-400">
-            ${escapeHtml(item.author)}${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}
-          </p>
+          <div class="space-y-1.5 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100/80 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                ${escapeHtml(item.genre)}
+              </span>
+              ${item.year ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400">${escapeHtml(item.year)}</span>` : ''}
+            </div>
+            <h3 class="font-serif font-bold text-base text-stone-900 dark:text-white leading-snug">
+              ${escapeHtml(item.title)}
+            </h3>
+            <p class="text-xs text-stone-500 dark:text-stone-400">
+              ${escapeHtml(item.author)}${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}
+            </p>
+          </div>
         </div>
 
         <div class="pt-2 border-t border-stone-100 dark:border-stone-800 flex items-center gap-2">
@@ -7226,20 +7247,30 @@ function renderAdminLifeCatalog(filterTerm) {
     ? `<p class="pt-3 text-center text-xs text-stone-400">Exibindo ${visible.length} de ${indexed.length} obras. Use a busca acima para localizar um título específico.</p>`
     : '';
 
-  listEl.innerHTML = visible.map(({ item, index }) => `
+  listEl.innerHTML = visible.map(({ item, index }) => {
+    const coverSrc = item.coverUrl || buildFallbackCoverDataUri(item.title, item.author);
+    return `
     <div class="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-      <div class="min-w-0">
-        <p class="font-bold text-sm text-stone-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
-        <p class="text-xs text-stone-500 dark:text-stone-400 truncate">
-          ${escapeHtml(item.author)} • <span class="text-amber-700 dark:text-amber-400 font-semibold">${escapeHtml(item.genre)}</span>${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}${item.year ? ` (${escapeHtml(item.year)})` : ''}
-        </p>
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 shrink-0 aspect-[2/3] rounded-md overflow-hidden bg-stone-100 dark:bg-stone-800 shadow-2xs">
+          <img src="${escapeHtml(coverSrc)}" alt="Capa de ${escapeHtml(item.title)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"
+            data-cover-title="${escapeHtml(item.title)}" data-cover-author="${escapeHtml(item.author)}"
+            onerror="handleLifeCoverError(this)" class="w-full h-full object-cover" />
+        </div>
+        <div class="min-w-0">
+          <p class="font-bold text-sm text-stone-900 dark:text-white truncate">${escapeHtml(item.title)}</p>
+          <p class="text-xs text-stone-500 dark:text-stone-400 truncate">
+            ${escapeHtml(item.author)} • <span class="text-amber-700 dark:text-amber-400 font-semibold">${escapeHtml(item.genre)}</span>${item.subgenre ? ` • ${escapeHtml(item.subgenre)}` : ''}${item.year ? ` (${escapeHtml(item.year)})` : ''}
+          </p>
+        </div>
       </div>
       <button type="button" onclick="removeLifeBook(${index})"
         class="shrink-0 self-start sm:self-auto px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/50 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 text-xs font-semibold transition">
         Remover
       </button>
     </div>
-  `).join('') + extraNotice;
+  `;
+  }).join('') + extraNotice;
 }
 
 window.handleImportLifeCatalogCsv = function (event) {
