@@ -155,7 +155,6 @@ CREATE POLICY "owner_delete_comments"
       WHERE b.id = comments.book_id
       AND b.user_id::text = auth.uid()::text
     )
-    OR comments.author_user_id::text = auth.uid()::text
   );
 
 -- 8) Blindagem de domínio para Instagram no banco de dados (aceita vazio ou apenas instagram.com)

@@ -245,7 +245,6 @@ create policy "owner_delete_comments"
       where b.id = comments.book_id
       and b.user_id::text = auth.uid()::text
     )
-    or comments.author_user_id::text = auth.uid()::text
   );
 
 revoke all on table public.profile_settings from anon;
