@@ -28,15 +28,20 @@ module.exports = async function handler(req, res) {
 
   let profiles = [];
   try {
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/profile_settings?select=username,updated_at&order=updated_at.desc&limit=500`,
-      {
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-        }
-      }
+    const headers = {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`
+    };
+    let response = await fetch(
+      `${SUPABASE_URL}/rest/v1/public_profiles?select=username,updated_at&order=updated_at.desc&limit=500`,
+      { headers }
     );
+    if (!response.ok) {
+      response = await fetch(
+        `${SUPABASE_URL}/rest/v1/profile_settings?select=username,updated_at&order=updated_at.desc&limit=500`,
+        { headers }
+      );
+    }
     if (response.ok) {
       const data = await response.json();
       if (Array.isArray(data)) profiles = data;

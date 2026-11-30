@@ -175,22 +175,20 @@ async function supabaseGet(endpoint) {
   }
 }
 
+async function fetchPublicProfileRow(filterQuery) {
+  const fields = 'id,name,username,bio,avatar_url,instagram_url,clubs,updated_at';
+  const suffix = filterQuery ? `${filterQuery}&` : '';
+  const viewRows = await supabaseGet(`public_profiles?${suffix}select=${fields}&limit=1`);
+  if (Array.isArray(viewRows)) return viewRows[0] || null;
+  const fallbackRows = await supabaseGet(`profile_settings?${suffix}select=${fields}&limit=1`);
+  return (Array.isArray(fallbackRows) && fallbackRows[0]) ? fallbackRows[0] : null;
+}
+
 async function fetchShelfData(targetUsername) {
   const cleanUser = normalizeUsername(targetUsername) || 'leitoracriativa';
-  let profile = null;
-
-  const exactRows = await supabaseGet(
-    `profile_settings?username=eq.${encodeURIComponent(cleanUser)}&select=id,email,name,username,bio,avatar_url,instagram_url,clubs,updated_at&limit=1`
-  );
-  if (Array.isArray(exactRows) && exactRows[0]) {
-    profile = exactRows[0];
-  } else if (!targetUsername) {
-    const anyRows = await supabaseGet(
-      'profile_settings?select=id,email,name,username,bio,avatar_url,instagram_url,clubs,updated_at&order=updated_at.asc&limit=1'
-    );
-    if (Array.isArray(anyRows) && anyRows[0]) {
-      profile = anyRows[0];
-    }
+  let profile = await fetchPublicProfileRow(`username=eq.${encodeURIComponent(cleanUser)}`);
+  if (!profile && !targetUsername) {
+    profile = await fetchPublicProfileRow('order=updated_at.asc');
   }
 
   if (!profile) {
@@ -466,6 +464,12 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
   html = html.replace(/(<span id="count-read"[^>]*>)[^<]*(<\/span>)/i, `$1${readBooks.length}$2`);
   html = html.replace(/(<span id="count-wishlist"[^>]*>)[^<]*(<\/span>)/i, `$1${wishlistBooks.length}$2`);
   html = html.replace(/(<span id="count-life"[^>]*>)[^<]*(<\/span>)/i, `$1${lifeCount}$2`);
+  if (String(profile.id || '').startsWith('demo_')) {
+    html = html.replace(
+      /(<div id="profile-demo-notice" class=")hidden\s+/i,
+      '$1'
+    );
+  }
 
   html = html.replace(
     '<div id="reading-books-container" class="space-y-4"></div>',

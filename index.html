@@ -311,6 +311,15 @@
       <div id="active-profile-card" class="scroll-mt-24 relative overflow-hidden rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-soft p-6 sm:p-8 transition-all duration-500">
         <div class="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-amber-100/70 via-transparent to-transparent dark:from-amber-900/20 pointer-events-none"></div>
 
+        <!-- Selo explícito quando o perfil exibido é demonstração -->
+        <div id="profile-demo-notice" class="hidden relative mb-5 rounded-2xl bg-stone-100/90 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-300">
+          <span>✨ <strong>Estante de demonstração (exemplo ilustrativo).</strong> Crie sua vitrine gratuita para publicar suas indicações reais.</span>
+          <button type="button" onclick="openAuthModal('signup')"
+            class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-[11px] transition shrink-0">
+            Criar minha estante
+          </button>
+        </div>
+
         <div class="relative flex flex-col sm:flex-row items-center sm:items-start gap-6">
           <!-- Foto de Perfil -->
           <div class="relative shrink-0">
@@ -392,43 +401,6 @@
             <span id="clubs-count-label" class="text-xs text-stone-400 dark:text-stone-500"></span>
           </div>
           <div id="clubs-container" class="flex flex-wrap gap-2.5"></div>
-        </div>
-      </div>
-
-      <!-- Banner Black Friday Amazon (Preto & Dourado Editorial) -->
-      <div id="black-friday-banner-card" class="relative overflow-hidden rounded-3xl bg-gradient-to-r from-stone-950 via-stone-900 to-stone-950 border border-amber-500/40 shadow-soft p-4 sm:p-5 text-white">
-        <div class="absolute -right-10 -top-10 w-44 h-44 rounded-full bg-amber-500/15 blur-2xl pointer-events-none"></div>
-        <div class="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div class="space-y-1">
-            <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[10px] font-extrabold uppercase tracking-wider">
-              <span>🔥</span>
-              <span>Black Friday Amazon</span>
-            </span>
-            <h2 class="font-serif text-lg sm:text-xl font-bold text-white leading-snug">
-              Ofertas em Livros, Box, E-books e Leitores Kindle
-            </h2>
-            <p class="text-xs text-stone-300">
-              Aproveite os descontos da Amazon Brasil selecionados para leitores e garanta suas próximas leituras.
-            </p>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-2 shrink-0">
-            <a id="bf-link-books" href="https://www.amazon.com.br/s?k=ofertas+livros+box+black+friday&i=stripbooks&tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-extrabold shadow-sm transition">
-              <span>📚</span>
-              <span>Ofertas de Livros &amp; Box</span>
-            </a>
-            <a id="bf-link-kindle" href="https://www.amazon.com.br/s?k=Kindle+Paperwhite+e-reader+oferta&tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-amber-300 border border-amber-500/40 text-xs font-bold transition">
-              <span>📱</span>
-              <span>Kindle em Promoção</span>
-            </a>
-            <a id="bf-link-main" href="https://www.amazon.com.br/blackfriday?tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold border border-white/15 transition">
-              <span>🏷️</span>
-              <span>Todas as Ofertas →</span>
-            </a>
-          </div>
         </div>
       </div>
 
@@ -592,52 +564,17 @@
         <div id="public-profiles-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
       </div>
 
-      <!-- Vitrine Discreta de Leitura Digital & Audiobooks -->
-      <div id="digital-reading-hub-card" class="rounded-3xl bg-paper-100/90 dark:bg-stone-900 border border-paper-200 dark:border-stone-800 p-4 sm:p-5 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h2 class="text-xs font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
-            <span>✨</span>
-            <span>Experiência de Leitura Digital</span>
-          </h2>
-          <span class="text-[11px] text-stone-500 dark:text-stone-400">E-books, audiolivros e dispositivos recomendados</span>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <a id="hub-link-kindle-unlimited" href="https://www.amazon.com.br/kindle-dbs/hz/subscribe/ku?tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-            class="group p-3.5 rounded-2xl bg-white hover:bg-amber-50/60 dark:bg-stone-800/70 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 transition flex items-start gap-3">
-            <span class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-base shrink-0">♾️</span>
-            <div class="min-w-0">
-              <p class="text-xs sm:text-sm font-bold text-stone-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition">Kindle Unlimited →</p>
-              <p class="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">Milhares de e-books para ler à vontade na Amazon</p>
-            </div>
-          </a>
-
-          <a id="hub-link-audible" href="https://www.amazon.com.br/hz/audible/mlp?tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-            class="group p-3.5 rounded-2xl bg-white hover:bg-amber-50/60 dark:bg-stone-800/70 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 transition flex items-start gap-3">
-            <span class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-base shrink-0">🎧</span>
-            <div class="min-w-0">
-              <p class="text-xs sm:text-sm font-bold text-stone-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition">Audible Audiolivros →</p>
-              <p class="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">Ouça livros narrados no trânsito, caminhada ou descanso</p>
-            </div>
-          </a>
-
-          <a id="hub-link-kindle-devices" href="https://www.amazon.com.br/s?k=Kindle+Paperwhite+e-reader+capas&tag=qualquercoi05-20" target="_blank" rel="noopener noreferrer"
-            class="group p-3.5 rounded-2xl bg-white hover:bg-amber-50/60 dark:bg-stone-800/70 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 transition flex items-start gap-3">
-            <span class="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-base shrink-0">📱</span>
-            <div class="min-w-0">
-              <p class="text-xs sm:text-sm font-bold text-stone-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition">Leitores Kindle &amp; Capas →</p>
-              <p class="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5">Kindle 11ª Geração, Paperwhite e acessórios oficiais</p>
-            </div>
-          </a>
-        </div>
-      </div>
-
-      <!-- Rodapé discreto de transparência de afiliados -->
-      <footer class="pt-4 pb-6 text-center text-xs text-stone-500 dark:text-stone-400 space-y-1">
+      <!-- Rodapé discreto de transparência legal e afiliados -->
+      <footer class="pt-4 pb-6 text-center text-xs text-stone-500 dark:text-stone-400 space-y-1.5">
         <p>
           Vitrine literária criada com <span class="font-semibold text-stone-700 dark:text-stone-300">Na Minha Estante</span>.
         </p>
-        <p class="opacity-80">Como associado da Amazon, os links de compra nesta página podem gerar uma pequena comissão sem custo extra para você.</p>
+        <p class="opacity-85">Como Associado da Amazon, eu ganho com compras qualificadas.</p>
+        <p class="flex items-center justify-center gap-3 text-[11px]">
+          <a href="/privacidade" class="underline hover:text-stone-800 dark:hover:text-stone-200 transition">Política de Privacidade (LGPD)</a>
+          <span>•</span>
+          <a href="/termos" class="underline hover:text-stone-800 dark:hover:text-stone-200 transition">Termos de Uso</a>
+        </p>
       </footer>
     </section>
 
@@ -986,6 +923,6 @@
 
   <!-- SSR:STATE -->
   <!-- Lógica da Aplicação -->
-  <script src="app.js?v=20261128c"></script>
+  <script src="app.js?v=20261130s1"></script>
 </body>
 </html>

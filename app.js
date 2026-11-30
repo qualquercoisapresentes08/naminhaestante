@@ -129,73 +129,135 @@ create index if not exists idx_books_shelf on public.books(shelf);
 create index if not exists idx_comments_book_id on public.comments(book_id);
 
 -- ==========================================================================
--- POLÍTICAS DE SEGURANÇA (ROW LEVEL SECURITY - RLS) PARA COMUNIDADE ABERTA
+-- POLÍTICAS DE SEGURANÇA (ROW LEVEL SECURITY - RLS) E VIEW PÚBLICA (LGPD)
 -- ==========================================================================
 alter table public.profile_settings enable row level security;
 alter table public.books enable row level security;
 alter table public.comments enable row level security;
 
--- Leitura pública da vitrine (perfis, livros e comentários)
+create or replace function public.strip_private_club_meta(raw_clubs jsonb)
+returns jsonb
+language sql
+immutable
+as $$
+  select coalesce(
+    (
+      select jsonb_agg(
+        case
+          when jsonb_typeof(elem) = 'object' and elem->>'_meta' = 'nme_account_meta'
+            then elem - 'passwordHash'
+          else elem
+        end
+      )
+      from jsonb_array_elements(
+        case
+          when raw_clubs is not null and jsonb_typeof(raw_clubs) = 'array' then raw_clubs
+          else '[]'::jsonb
+        end
+      ) as elem
+    ),
+    '[]'::jsonb
+  );
+$$;
+
+drop view if exists public.public_profiles;
+create view public.public_profiles as
+select
+  id,
+  username,
+  name,
+  bio,
+  avatar_url,
+  instagram_url,
+  public.strip_private_club_meta(clubs) as clubs,
+  updated_at
+from public.profile_settings;
+
+-- Leitura pública apenas na View public_profiles (sem email) e escrita restrita ao dono autenticado
 drop policy if exists "Public read profile_settings" on public.profile_settings;
-create policy "Public read profile_settings"
+drop policy if exists "Community insert profile_settings" on public.profile_settings;
+drop policy if exists "Community update profile_settings" on public.profile_settings;
+drop policy if exists "Community delete profile_settings" on public.profile_settings;
+drop policy if exists "owner_select_own_profile" on public.profile_settings;
+create policy "owner_select_own_profile"
   on public.profile_settings for select
-  using (true);
+  to authenticated
+  using (auth.uid()::text = id::text);
+
+drop policy if exists "owner_insert_profiles" on public.profile_settings;
+create policy "owner_insert_profiles"
+  on public.profile_settings for insert
+  to authenticated
+  with check (auth.uid()::text = id::text);
+
+drop policy if exists "owner_update_profiles" on public.profile_settings;
+create policy "owner_update_profiles"
+  on public.profile_settings for update
+  to authenticated
+  using (auth.uid()::text = id::text)
+  with check (auth.uid()::text = id::text);
 
 drop policy if exists "Public read books" on public.books;
 create policy "Public read books"
   on public.books for select
   using (true);
 
+drop policy if exists "Community insert books" on public.books;
+drop policy if exists "Community update books" on public.books;
+drop policy if exists "Community delete books" on public.books;
+drop policy if exists "owner_insert_books" on public.books;
+create policy "owner_insert_books"
+  on public.books for insert
+  to authenticated
+  with check (auth.uid()::text = user_id::text);
+
+drop policy if exists "owner_update_books" on public.books;
+create policy "owner_update_books"
+  on public.books for update
+  to authenticated
+  using (auth.uid()::text = user_id::text)
+  with check (auth.uid()::text = user_id::text);
+
+drop policy if exists "owner_delete_books" on public.books;
+create policy "owner_delete_books"
+  on public.books for delete
+  to authenticated
+  using (auth.uid()::text = user_id::text);
+
 drop policy if exists "Public read comments" on public.comments;
 create policy "Public read comments"
   on public.comments for select
   using (true);
 
--- Escrita aberta via anonKey/Auth para comunidade e migração de perfis locais
 drop policy if exists "Public insert comments" on public.comments;
 create policy "Public insert comments"
   on public.comments for insert
   with check (true);
 
 drop policy if exists "Public delete comments" on public.comments;
-create policy "Public delete comments"
+drop policy if exists "owner_delete_comments" on public.comments;
+create policy "owner_delete_comments"
   on public.comments for delete
-  using (true);
+  to authenticated
+  using (
+    exists (
+      select 1 from public.books b
+      where b.id = comments.book_id
+      and b.user_id::text = auth.uid()::text
+    )
+    or comments.author_user_id::text = auth.uid()::text
+  );
 
-drop policy if exists "Community insert profile_settings" on public.profile_settings;
-create policy "Community insert profile_settings"
-  on public.profile_settings for insert
-  with check (true);
-
-drop policy if exists "Community update profile_settings" on public.profile_settings;
-create policy "Community update profile_settings"
-  on public.profile_settings for update
-  using (true)
-  with check (true);
-
-drop policy if exists "Community delete profile_settings" on public.profile_settings;
-create policy "Community delete profile_settings"
-  on public.profile_settings for delete
-  using (true);
-
-drop policy if exists "Community insert books" on public.books;
-create policy "Community insert books"
-  on public.books for insert
-  with check (true);
-
-drop policy if exists "Community update books" on public.books;
-create policy "Community update books"
-  on public.books for update
-  using (true)
-  with check (true);
-
-drop policy if exists "Community delete books" on public.books;
-create policy "Community delete books"
-  on public.books for delete
-  using (true);
-
+revoke all on table public.profile_settings from anon;
+revoke all on table public.books from anon;
+revoke all on table public.comments from anon;
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on table public.profile_settings, public.books, public.comments to anon, authenticated;
+grant select on public.public_profiles to anon, authenticated;
+grant select, insert, update on table public.profile_settings to authenticated;
+grant select on table public.books to anon;
+grant select, insert, update, delete on table public.books to authenticated;
+grant select, insert on table public.comments to anon;
+grant select, insert, delete on table public.comments to authenticated;
 `;
 
 // Estado global da aplicação
@@ -205,7 +267,7 @@ let currentMainView = 'public'; // 'public' | 'admin'
 let currentAdminTab = 'add'; // 'add' | 'catalog' | 'life' | 'profile' | 'database'
 let currentShelfFilter = 'all'; // 'all' | 'reading' | 'read' | 'wishlist' | 'life'
 let publicSearchTerm = '';
-const PRESET_LIFE_CATALOG_VERSION = '20261128c';
+const PRESET_LIFE_CATALOG_VERSION = '20261130s1';
 const PRESET_LIFE_CATALOG_FILES = {
   mona_vasco: 'data/acervo-mona_vasco.json'
 };
@@ -2190,6 +2252,24 @@ async function supabaseFetch(path, options = {}, retryOn401 = true) {
   return text ? JSON.parse(text) : null;
 }
 
+const PUBLIC_PROFILE_FIELDS = 'id,username,name,bio,avatar_url,instagram_url,clubs,updated_at';
+
+function isDemoAccount(accOrUserId) {
+  const uid = typeof accOrUserId === 'string'
+    ? accOrUserId
+    : (accOrUserId?.userId || accOrUserId?.id || '');
+  return String(uid || '').startsWith('demo_');
+}
+
+async function fetchPublicProfiles(queryString = 'order=updated_at.asc') {
+  const qs = queryString ? `${queryString}&` : '';
+  try {
+    return await supabaseFetch(`public_profiles?${qs}select=${PUBLIC_PROFILE_FIELDS}`, { useUserToken: false });
+  } catch (_) {
+    return await supabaseFetch(`profile_settings?${qs}select=${PUBLIC_PROFILE_FIELDS}`, { useUserToken: false });
+  }
+}
+
 function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', books = []) {
   const cleanClubs = (Array.isArray(clubs) ? clubs : []).filter((c) => c && !c._meta);
   const following = Array.isArray(profile?.following)
@@ -2219,8 +2299,7 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
         ? [b.title, b.author, b.genre, b.subgenre, b.year, b.coverUrl]
         : [b.title, b.author, b.genre, b.subgenre, b.year]))
     } : {}),
-    ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {}),
-    ...(passwordHash ? { passwordHash } : {})
+    ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {})
   };
   return [...cleanClubs, meta];
 }
@@ -2662,7 +2741,7 @@ window.handleSaveSupabaseConfig = async function (event) {
   }
 
   try {
-    await supabaseFetch('profile_settings?select=id&limit=1', { method: 'GET', useUserToken: false });
+    await fetchPublicProfiles('limit=1');
     showToast('Conexão com Supabase verificada! Clique em "Enviar Estante Local" para publicar seus perfis.', '✅');
   } catch (err) {
     showToast(`Configuração salva, mas o teste falhou: ${err.message}`, '⚠️');
@@ -2714,7 +2793,7 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
     );
 
     const [profiles, allBooks, allComments] = await Promise.all([
-      supabaseFetch('profile_settings?select=*&order=updated_at.asc', { useUserToken: false }),
+      fetchPublicProfiles('order=updated_at.asc'),
       supabaseFetch('books?select=*&order=created_at.desc', { useUserToken: false }),
       supabaseFetch('comments?select=*&order=created_at.desc', { useUserToken: false })
     ]);
@@ -2730,9 +2809,9 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
         const userBooks = applySuperIndicoFlagToBooks(rawUserBooks, unpacked.superIndicoIds);
         return {
           userId: p.id,
-          email: p.email || '',
+          email: existingLocal?.email || '',
           password: '',
-          passwordHash: unpacked.passwordHash || existingLocal?.passwordHash || '',
+          passwordHash: existingLocal?.passwordHash || '',
           profile: sanitizeProfile({
             name: p.name,
             username: p.username,
@@ -2965,10 +3044,7 @@ async function resolveAvailableUsername(desiredRaw) {
 
   for (let i = 0; i < 6; i++) {
     const slug = i === 0 ? candidate : `${candidate}${Math.floor(10 + Math.random() * 89)}`;
-    const existing = await supabaseFetch(
-      `profile_settings?username=eq.${encodeURIComponent(slug)}&select=id`,
-      { useUserToken: false }
-    ).catch(() => []);
+    const existing = await fetchPublicProfiles(`username=eq.${encodeURIComponent(slug)}&limit=1`).catch(() => []);
     if (!Array.isArray(existing) || existing.length === 0) {
       return slug;
     }
@@ -3188,21 +3264,20 @@ window.handleAuthLogin = async function (event) {
       const isEmailLogin = identifier.includes('@');
       const localAcc = findLocalAccountByIdentifier(identifier);
 
-      // Consulta perfil remoto pelo e-mail ou @username
+      // Consulta apenas campos públicos sanitizados (sem e-mail nem hash) quando buscando por @username
       let remoteProfiles = [];
-      try {
-        const queryField = isEmailLogin
-          ? `email=eq.${encodeURIComponent(identifier.toLowerCase())}`
-          : `username=eq.${encodeURIComponent(normalizeUsername(identifier))}`;
-        const res = await supabaseFetch(`profile_settings?${queryField}&select=*`, { useUserToken: false });
-        if (Array.isArray(res)) remoteProfiles = res;
-      } catch (_) {}
+      if (!isEmailLogin) {
+        try {
+          const res = await fetchPublicProfiles(`username=eq.${encodeURIComponent(normalizeUsername(identifier))}&limit=1`);
+          if (Array.isArray(res)) remoteProfiles = res;
+        } catch (_) {}
+      }
 
       const remoteProfile = remoteProfiles[0] || null;
       const remoteMeta = remoteProfile ? unpackClubsAndAccountMeta(remoteProfile.clubs) : null;
       const resolvedEmail = isEmailLogin
         ? identifier.toLowerCase()
-        : (remoteProfile?.email || localAcc?.email || '');
+        : (localAcc?.email || '');
 
       let userId = '';
       let accessToken = null;
@@ -3231,6 +3306,9 @@ window.handleAuthLogin = async function (event) {
         }
       } else if (await verifyAccountPassword(password, localAcc, remoteMeta)) {
         userId = remoteProfile?.id || localAcc?.userId || '';
+      } else if (!isEmailLogin) {
+        showToast('Para sua privacidade, entre com seu e-mail cadastrado ou use "Continuar com o Google".', '🔐');
+        return;
       }
 
       if (!userId) {
@@ -3414,10 +3492,7 @@ window.handleAuthSignup = async function (event) {
     const inheritedFollowing = getVisitorFollowing().filter((u) => u && u !== username);
 
     if (isSupabaseConfigured()) {
-      const existing = await supabaseFetch(
-        `profile_settings?username=eq.${encodeURIComponent(username)}&select=id`,
-        { useUserToken: false }
-      );
+      const existing = await fetchPublicProfiles(`username=eq.${encodeURIComponent(username)}&limit=1`);
       if (Array.isArray(existing) && existing.length > 0) {
         showToast('Esse @username já está em uso. Escolha outro!', '⚠️');
         return;
@@ -4101,6 +4176,11 @@ function renderPublicProfile() {
   const nameEl = document.getElementById('profile-name');
   const badgeEl = document.getElementById('profile-username-badge');
   const bioEl = document.getElementById('profile-bio');
+  const activeOwnerAcc = findLocalAccountByUsername(cleanUser);
+  const demoNoticeEl = document.getElementById('profile-demo-notice');
+  if (demoNoticeEl) {
+    demoNoticeEl.classList.toggle('hidden', !isDemoAccount(activeOwnerAcc));
+  }
   if (routeEl) routeEl.textContent = isPrettyRoutesEnvironment() ? `/${cleanUser}` : `/?u=${cleanUser}`;
   if (nameEl) nameEl.textContent = p.name || 'Leitor(a)';
   if (badgeEl) badgeEl.textContent = `@${cleanUser}`;
@@ -4916,7 +4996,10 @@ function renderPublicProfilesDirectory() {
               ? 'bg-gradient-to-b from-amber-50 to-white dark:from-amber-950/40 dark:to-stone-900 border-amber-400 dark:border-amber-600 shadow-soft ring-2 ring-amber-400/40'
               : 'bg-paper-50 hover:bg-white dark:bg-stone-800/60 dark:hover:bg-stone-800 border-stone-200/80 dark:border-stone-700/80 hover:shadow-soft'
           }">
-          <div class="w-full flex justify-end min-h-[1.25rem]">
+          <div class="w-full flex justify-between items-center gap-1 min-h-[1.25rem]">
+            ${isDemoAccount(acc)
+              ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200">Exemplo</span>'
+              : '<span></span>'}
             ${isActive
               ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-stone-950">✓ Estante Ativa</span>'
               : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/70 dark:bg-stone-700/70 text-stone-600 dark:text-stone-300 opacity-85 group-hover:opacity-100">Perfil</span>'}
@@ -7562,10 +7645,7 @@ window.handleSaveProfile = async function (event) {
   // Verifica unicidade de @username
   if (isSupabaseConfigured()) {
     try {
-      const existing = await supabaseFetch(
-        `profile_settings?username=eq.${encodeURIComponent(username)}&select=id`,
-        { useUserToken: false }
-      );
+      const existing = await fetchPublicProfiles(`username=eq.${encodeURIComponent(username)}&limit=5`);
       if (Array.isArray(existing) && existing.some((row) => row.id !== authSession.userId)) {
         showToast('Esse @username já está sendo usado por outra pessoa.', '⚠️');
         return;
