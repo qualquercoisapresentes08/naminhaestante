@@ -230,9 +230,11 @@ create policy "Public read comments"
   using (true);
 
 drop policy if exists "Public insert comments" on public.comments;
-create policy "Public insert comments"
+drop policy if exists "authenticated_insert_comments" on public.comments;
+create policy "authenticated_insert_comments"
   on public.comments for insert
-  with check (true);
+  to authenticated
+  with check (auth.uid() is not null);
 
 drop policy if exists "Public delete comments" on public.comments;
 drop policy if exists "owner_delete_comments" on public.comments;
@@ -255,7 +257,7 @@ grant select on public.public_profiles to anon, authenticated;
 grant select, insert, update on table public.profile_settings to authenticated;
 grant select on table public.books to anon;
 grant select, insert, update, delete on table public.books to authenticated;
-grant select, insert on table public.comments to anon;
+grant select on table public.comments to anon;
 grant select, insert, delete on table public.comments to authenticated;
 `;
 
@@ -708,7 +710,7 @@ const ALLOWED_CLUB_DOMAINS = [
   'instagram.com', 'skoob.com.br', 'goodreads.com', 'youtube.com', 'youtu.be',
   'spotify.com', 'substack.com', 'medium.com', 'discord.gg', 'discord.com',
   'chat.whatsapp.com', 'tiktok.com', 'threads.net', 'x.com', 'twitter.com',
-  'amazon.com.br', 'naminhaestante.vercel.app', 'naminhaestante.app'
+  'amazon.com.br', 'naminhaestante.com.br', 'naminhaestante.vercel.app', 'naminhaestante.app'
 ];
 
 const DANGEROUS_FILE_EXT_RE = /\.(pdf|epub|mobi|azw3|exe|apk|msi|bat|cmd|sh|scr|zip|rar|7z|torrent)(\?|#|$)/i;
@@ -2650,7 +2652,7 @@ async function syncCommentInBackground(comment) {
   try {
     await supabaseFetch('comments', {
       method: 'POST',
-      useUserToken: false,
+      useUserToken: true,
       headers: { Prefer: 'resolution=merge-duplicates' },
       body: JSON.stringify(toDbComment(comment))
     });
@@ -2989,7 +2991,7 @@ window.updateSignupUsernamePreview = function (raw) {
 function buildGoogleOAuthAuthorizeUrl() {
   const { url } = getSupabaseCreds();
   const baseUrl = String(url || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
-  let redirectTarget = 'https://naminhaestante.app/dashboard';
+  let redirectTarget = 'https://naminhaestante.com.br/dashboard';
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     redirectTarget = isPrettyRoutesEnvironment()
       ? `${window.location.origin}/dashboard`
@@ -3662,6 +3664,9 @@ window.handleAuthLogout = async function () {
   setAuthSession(null);
   pendingAdminAfterAuth = false;
   updateAuthHeaderUI();
+  if (typeof renderModalVisitorArea === 'function' && activeModalBookId) {
+    renderModalVisitorArea();
+  }
   if (!isDashboardPage() && currentMainView === 'admin') {
     switchMainView('public');
   }
@@ -3710,7 +3715,7 @@ function getPublicShelfUrl(username) {
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     return slug ? `index.html?u=${encodeURIComponent(slug)}` : 'index.html';
   }
-  return slug ? `https://naminhaestante.app/${encodeURIComponent(slug)}` : 'https://naminhaestante.app/';
+  return slug ? `https://naminhaestante.com.br/${encodeURIComponent(slug)}` : 'https://naminhaestante.com.br/';
 }
 
 function getRequestedUsernameFromUrl() {
@@ -3940,7 +3945,7 @@ function getShareUrl() {
   if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
     return `${window.location.origin}/index.html?u=${encodeURIComponent(slug)}`;
   }
-  return `https://naminhaestante.app/${encodeURIComponent(slug)}`;
+  return `https://naminhaestante.com.br/${encodeURIComponent(slug)}`;
 }
 
 function getVisitorFollowing() {
@@ -4090,7 +4095,7 @@ function updateStructuredDataJsonLd() {
   const shelfUrl = getShareUrl();
   const baseOrigin = (window.location.protocol === 'http:' || window.location.protocol === 'https:')
     ? window.location.origin
-    : 'https://naminhaestante.app';
+    : 'https://naminhaestante.com.br';
   const avatarHttp = /^https?:\/\//i.test(String(p.avatarUrl || '')) ? p.avatarUrl : undefined;
   const validIg = safeInstagramUrl(p.instagramUrl);
   const sameAs = validIg ? [validIg] : [];
@@ -5730,51 +5735,52 @@ function isCurrentUserActiveShelfOwner() {
   return Boolean(authSession?.userId && normalizeUsername(authSession.username) === getCleanUsername());
 }
 
+function getAuthenticatedCommentAuthor() {
+  if (!authSession?.userId) return null;
+  const acc = findLocalAccountById(authSession.userId);
+  const slug = normalizeUsername(acc?.profile?.username || authSession.username);
+  const name = String(acc?.profile?.name || slug || 'Leitor(a)').trim() || 'Leitor(a)';
+  const handle = slug ? `@${slug}` : '';
+  return { userId: authSession.userId, name, handle };
+}
+
 function renderModalVisitorArea() {
-  const visitor = getVisitor();
-  const loginForm = document.getElementById('visitor-quick-login-form');
+  const authAuthor = getAuthenticatedCommentAuthor();
+  const authBox = document.getElementById('visitor-auth-required-box');
   const commentForm = document.getElementById('visitor-comment-form');
   const disabledBox = document.getElementById('visitor-comments-disabled-box');
-  if (!loginForm || !commentForm) return;
+  if (!authBox || !commentForm) return;
 
   const commentsPaused = Boolean(appState?.profile?.commentsDisabled) && !isCurrentUserActiveShelfOwner();
   if (commentsPaused) {
-    loginForm.classList.add('hidden');
+    authBox.classList.add('hidden');
     commentForm.classList.add('hidden');
     if (disabledBox) disabledBox.classList.remove('hidden');
     return;
   }
 
   if (disabledBox) disabledBox.classList.add('hidden');
-  if (visitor && visitor.name) {
-    loginForm.classList.add('hidden');
+  if (authAuthor && authAuthor.name) {
+    authBox.classList.add('hidden');
     commentForm.classList.remove('hidden');
-    const handleText = visitor.handle ? ` (${visitor.handle})` : '';
-    document.getElementById('visitor-current-label').textContent = `${visitor.name}${handleText}`;
+    const handleText = authAuthor.handle ? ` (${authAuthor.handle})` : '';
+    document.getElementById('visitor-current-label').textContent = `${authAuthor.name}${handleText}`;
   } else {
     commentForm.classList.add('hidden');
-    loginForm.classList.remove('hidden');
+    authBox.classList.remove('hidden');
   }
 }
 
 window.handleVisitorLogin = function (event) {
-  event.preventDefault();
-  const name = document.getElementById('visitor-name-input').value.trim();
-  let handle = document.getElementById('visitor-handle-input').value.trim();
-  if (!name) return;
-
-  if (handle && !handle.startsWith('@')) {
-    handle = `@${handle}`;
-  }
-
-  setVisitor({ name, handle });
-  renderModalVisitorArea();
-  showToast(`Bem-vindo(a), ${name}! Comentários liberados.`, '⚡');
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  openAuthModal('login');
+  showToast('Entre com sua conta (Google ou e-mail) para comentar.', '🔐');
 };
 
 window.logoutVisitor = function () {
-  setVisitor(null);
-  renderModalVisitorArea();
+  if (typeof handleAuthLogout === 'function') {
+    void handleAuthLogout();
+  }
 };
 
 function findDuplicateBookInAccount(booksList = [], srcBook = {}) {
@@ -6027,13 +6033,14 @@ window.handleAddComment = async function (event) {
     return;
   }
 
-  const visitor = getVisitor();
-  if (!visitor) {
+  const authAuthor = getAuthenticatedCommentAuthor();
+  if (!authAuthor) {
     renderModalVisitorArea();
+    showToast('Entre na sua conta (Google ou e-mail) para publicar comentários.', '🔐');
     return;
   }
 
-  if (!isOwner && isHandleBlockedOnShelf(visitor.handle || authSession?.username, appState.profile)) {
+  if (!isOwner && isHandleBlockedOnShelf(authAuthor.handle || authSession?.username, appState.profile)) {
     showToast('Você está impedido(a) de comentar nesta estante.', '🚫');
     return;
   }
@@ -6043,7 +6050,7 @@ window.handleAddComment = async function (event) {
   if (!text) return;
 
   const commentSecurityErr =
-    findProhibitedContentReason(visitor.name, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(authAuthor.name, { blockAnyUrl: true }) ||
     findProhibitedContentReason(text, { blockAnyUrl: true });
   if (commentSecurityErr) {
     showToast(commentSecurityErr, '🛡️');
@@ -6053,9 +6060,9 @@ window.handleAddComment = async function (event) {
   const newComment = {
     id: generateId('cmt'),
     bookId: activeModalBookId,
-    authorName: visitor.name,
-    authorHandle: visitor.handle || '',
-    authorUserId: authSession?.userId || '',
+    authorName: authAuthor.name,
+    authorHandle: authAuthor.handle || '',
+    authorUserId: authAuthor.userId || '',
     text,
     rating,
     createdAt: new Date().toISOString()

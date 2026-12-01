@@ -22,7 +22,7 @@ function normalizeUsername(raw) {
 }
 
 module.exports = async function handler(req, res) {
-  const host = req.headers?.host || 'naminhaestante.app';
+  const host = req.headers?.host || 'naminhaestante.com.br';
   const proto = req.headers?.['x-forwarded-proto'] || 'https';
   const origin = `${proto}://${host}`;
 

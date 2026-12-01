@@ -84,6 +84,7 @@ DROP POLICY IF EXISTS "public_read_comments" ON public.comments;
 DROP POLICY IF EXISTS "public_insert_comments" ON public.comments;
 DROP POLICY IF EXISTS "public_delete_comments" ON public.comments;
 DROP POLICY IF EXISTS "anyone_insert_comments" ON public.comments;
+DROP POLICY IF EXISTS "authenticated_insert_comments" ON public.comments;
 DROP POLICY IF EXISTS "owner_delete_comments" ON public.comments;
 
 -- 4) Permissões de tabela e View: anon NÃO lê profile_settings (onde mora o email)
@@ -96,7 +97,7 @@ GRANT SELECT ON public.public_profiles TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.profile_settings TO authenticated;
 GRANT SELECT ON TABLE public.books TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.books TO authenticated;
-GRANT SELECT, INSERT ON TABLE public.comments TO anon;
+GRANT SELECT ON TABLE public.comments TO anon;
 GRANT SELECT, INSERT, DELETE ON TABLE public.comments TO authenticated;
 
 -- 5) Políticas RLS em profile_settings: leitura e gravação apenas para o próprio dono
@@ -137,14 +138,15 @@ CREATE POLICY "owner_delete_books"
   TO authenticated
   USING (auth.uid()::text = user_id::text);
 
--- 7) Políticas RLS em comments: leitura e envio públicos; exclusão apenas pelo dono do livro ou autor
+-- 7) Políticas RLS em comments: leitura pública; envio apenas para usuário autenticado; exclusão apenas pelo dono do livro
 CREATE POLICY "public_read_comments"
   ON public.comments FOR SELECT
   USING (true);
 
-CREATE POLICY "anyone_insert_comments"
+CREATE POLICY "authenticated_insert_comments"
   ON public.comments FOR INSERT
-  WITH CHECK (true);
+  TO authenticated
+  WITH CHECK (auth.uid() IS NOT NULL);
 
 CREATE POLICY "owner_delete_comments"
   ON public.comments FOR DELETE
