@@ -104,6 +104,7 @@ function extractAccountMeta(rawClubs) {
   let superIndicoIds = [];
   let lifeCatalogCount = 0;
   let lifeCatalogCustomized = false;
+  let readingClub = null;
   const visibleClubs = [];
   for (const item of arr) {
     if (item && item._meta === META_CLUB_KEY) {
@@ -116,13 +117,16 @@ function extractAccountMeta(rawClubs) {
       if (typeof item.lifeCatalogCustomized === 'boolean') {
         lifeCatalogCustomized = item.lifeCatalogCustomized;
       }
+      if (item.readingClub && typeof item.readingClub === 'object') {
+        readingClub = item.readingClub;
+      }
       continue;
     }
     if (item && item.name) {
       visibleClubs.push(item);
     }
   }
-  return { superIndicoIds, lifeCatalogCount, lifeCatalogCustomized, visibleClubs };
+  return { superIndicoIds, lifeCatalogCount, lifeCatalogCustomized, readingClub, visibleClubs };
 }
 
 function loadPresetLifeCatalogCount(cleanUser) {
@@ -405,9 +409,15 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
         ? metaFromProfile.lifeCatalogCount
         : loadPresetLifeCatalogCount(cleanUser));
   const lifeSuffix = lifeCount > 0 ? ` e ${lifeCount} obras no Acervo da Vida` : '';
+  const hasReadingClub = Boolean(
+    metaFromProfile.readingClub
+      ? metaFromProfile.readingClub.enabled
+      : cleanUser === 'sabadosdomingos'
+  );
+  const clubSuffix = hasReadingClub ? ' • Clube de Leitura' : '';
   const descRaw = (profile.bio && profile.bio.trim())
-    ? `${profile.bio.trim()} (${bookCount} livros indicados${lifeSuffix} por @${cleanUser})`
-    : `Confira as leituras atuais, resenhas e indicações${lifeSuffix} de ${curatorName} (@${cleanUser}) no Na Minha Estante.`;
+    ? `${profile.bio.trim()} (${bookCount} livros indicados${lifeSuffix} por @${cleanUser}${clubSuffix})`
+    : `Confira as leituras atuais, resenhas e indicações${lifeSuffix} de ${curatorName} (@${cleanUser}) no Na Minha Estante${clubSuffix}.`;
   const metaDesc = descRaw.slice(0, 160);
   const shelfUrl = `${origin}/${encodeURIComponent(cleanUser)}`;
   const ogImage = chooseOgImage(profile, books);

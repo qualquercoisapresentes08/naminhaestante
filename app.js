@@ -791,6 +791,24 @@ function safeClubLinkUrl(rawMeta) {
   }
 }
 
+const ALLOWED_CLUB_CHECKOUT_DOMAINS = [
+  'apoia.se', 'catarse.me', 'kiwify.com.br', 'hotmart.com', 'buy.stripe.com',
+  'mercadopago.com.br', 'mpago.la', 'pag.ae', 'sympla.com.br',
+  'wa.me', 'chat.whatsapp.com', 'forms.gle', 'docs.google.com',
+  'instagram.com', 'naminhaestante.com.br', 'naminhaestante.vercel.app'
+];
+
+function safeClubCheckoutUrl(rawUrl) {
+  const safeHref = safeExternalHttpUrl(rawUrl);
+  if (!safeHref) return '';
+  try {
+    const parsed = new URL(safeHref);
+    return matchesDomainList(parsed.hostname, ALLOWED_CLUB_CHECKOUT_DOMAINS) ? parsed.href : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 function findProhibitedContentReason(text, { blockAnyUrl = false } = {}) {
   const val = String(text || '').trim();
   if (!val) return '';
@@ -1809,6 +1827,123 @@ function sanitizeLifeCatalog(list) {
   return clean;
 }
 
+const PRESET_READING_CLUBS = {
+  sabadosdomingos: {
+    enabled: true,
+    name: 'Clube de Leitura Sábados & Domingos',
+    tagline: 'Um livro por mês sem pressa, troca sincera no grupo e encontro ao vivo no fim de semana.',
+    badge: 'Turma Fundadora',
+    nextMeeting: 'Encontro mensal ao vivo • 1 livro por mês',
+    freeTier: {
+      title: 'Aberto (Vitrine)',
+      priceLabel: 'Grátis',
+      perks: [
+        'Acesso livre à estante oficial do clube',
+        'Livro do mês em destaque e histórico de já lidos',
+        'Links seguros para comprar ou ler no Kindle'
+      ],
+      ctaLabel: 'Acompanhar Grátis',
+      ctaUrl: ''
+    },
+    paidTier: {
+      title: 'Membro do Clube',
+      priceLabel: 'R$ 19,90/mês',
+      perks: [
+        'Votação mensal do próximo livro do clube',
+        'Grupo fechado no WhatsApp com metas semanais',
+        '1 encontro ao vivo por mês no fim de semana',
+        'Roteiro simples de perguntas para o debate'
+      ],
+      ctaLabel: 'Quero ser Membro',
+      ctaUrl: ''
+    }
+  }
+};
+
+function createDefaultReadingClub(overrides = {}) {
+  return {
+    enabled: Boolean(overrides.enabled ?? false),
+    customized: Boolean(overrides.customized ?? false),
+    name: String(overrides.name || 'Clube de Leitura').trim().slice(0, 80) || 'Clube de Leitura',
+    tagline: String(overrides.tagline || 'Lemos 1 livro por mês juntos e nos encontramos ao vivo para conversar sobre a história.').trim().slice(0, 220),
+    badge: String(overrides.badge ?? 'Turma Fundadora').trim().slice(0, 36),
+    nextMeeting: String(overrides.nextMeeting || '').trim().slice(0, 120),
+    freeTier: {
+      title: String(overrides.freeTier?.title || 'Aberto (Vitrine)').trim().slice(0, 50) || 'Aberto (Vitrine)',
+      priceLabel: String(overrides.freeTier?.priceLabel || 'Grátis').trim().slice(0, 30) || 'Grátis',
+      perks: Array.isArray(overrides.freeTier?.perks) && overrides.freeTier.perks.length > 0
+        ? overrides.freeTier.perks.slice(0, 6)
+        : [
+            'Acesso à estante oficial do clube',
+            'Livro do mês e histórico de leituras anteriores',
+            'Links seguros para comprar o livro ou ler no Kindle'
+          ],
+      ctaLabel: String(overrides.freeTier?.ctaLabel || 'Acompanhar Grátis').trim().slice(0, 40) || 'Acompanhar Grátis',
+      ctaUrl: safeClubCheckoutUrl(overrides.freeTier?.ctaUrl || '')
+    },
+    paidTier: {
+      title: String(overrides.paidTier?.title || 'Membro do Clube').trim().slice(0, 50) || 'Membro do Clube',
+      priceLabel: String(overrides.paidTier?.priceLabel || 'R$ 19,90/mês').trim().slice(0, 30) || 'R$ 19,90/mês',
+      perks: Array.isArray(overrides.paidTier?.perks) && overrides.paidTier.perks.length > 0
+        ? overrides.paidTier.perks.slice(0, 6)
+        : [
+            'Votação mensal do próximo livro do clube',
+            'Grupo fechado no WhatsApp com metas semanais',
+            '1 encontro ao vivo por mês (Google Meet/Zoom)',
+            'Roteiro simples de perguntas para o debate'
+          ],
+      ctaLabel: String(overrides.paidTier?.ctaLabel || 'Quero ser Membro').trim().slice(0, 40) || 'Quero ser Membro',
+      ctaUrl: safeClubCheckoutUrl(overrides.paidTier?.ctaUrl || '')
+    }
+  };
+}
+
+function sanitizeReadingClub(raw, username = '') {
+  const cleanUser = normalizeUsername(username);
+  if (!raw || typeof raw !== 'object') {
+    const preset = cleanUser ? PRESET_READING_CLUBS[cleanUser] : null;
+    return preset ? createDefaultReadingClub({ ...preset, customized: false }) : null;
+  }
+
+  const sanitizeTierPerks = (rawPerks, defaults) => {
+    const arr = Array.isArray(rawPerks)
+      ? rawPerks
+      : String(rawPerks || '').split(/\r?\n/);
+    const clean = arr
+      .map((line) => String(line || '').trim().slice(0, 120))
+      .filter((line) => line && !findProhibitedContentReason(line))
+      .slice(0, 6);
+    return clean.length > 0 ? clean : defaults;
+  };
+
+  const defaults = createDefaultReadingClub();
+  const baseFree = raw.freeTier && typeof raw.freeTier === 'object' ? raw.freeTier : {};
+  const basePaid = raw.paidTier && typeof raw.paidTier === 'object' ? raw.paidTier : {};
+
+  return {
+    enabled: Boolean(raw.enabled),
+    customized: Boolean(raw.customized),
+    name: String(raw.name || defaults.name).trim().slice(0, 80) || defaults.name,
+    tagline: String(raw.tagline ?? defaults.tagline).trim().slice(0, 220),
+    badge: String(raw.badge ?? '').trim().slice(0, 36),
+    nextMeeting: String(raw.nextMeeting ?? '').trim().slice(0, 120),
+    freeTier: {
+      title: String(baseFree.title || defaults.freeTier.title).trim().slice(0, 50) || defaults.freeTier.title,
+      priceLabel: String(baseFree.priceLabel || defaults.freeTier.priceLabel).trim().slice(0, 30) || defaults.freeTier.priceLabel,
+      perks: sanitizeTierPerks(baseFree.perks, defaults.freeTier.perks),
+      ctaLabel: String(baseFree.ctaLabel || defaults.freeTier.ctaLabel).trim().slice(0, 40) || defaults.freeTier.ctaLabel,
+      ctaUrl: safeClubCheckoutUrl(baseFree.ctaUrl || '')
+    },
+    paidTier: {
+      title: String(basePaid.title || defaults.paidTier.title).trim().slice(0, 50) || defaults.paidTier.title,
+      priceLabel: String(basePaid.priceLabel || defaults.paidTier.priceLabel).trim().slice(0, 30) || defaults.paidTier.priceLabel,
+      perks: sanitizeTierPerks(basePaid.perks, defaults.paidTier.perks),
+      ctaLabel: String(basePaid.ctaLabel || defaults.paidTier.ctaLabel).trim().slice(0, 40) || defaults.paidTier.ctaLabel,
+      ctaUrl: safeClubCheckoutUrl(basePaid.ctaUrl || '')
+    }
+  };
+}
+
 function sanitizeProfile(profile = {}, fallback = {}) {
   const username = normalizeUsername(profile.username || fallback.username || 'oseunome') || 'oseunome';
   const rawFollowing = Array.isArray(profile.following)
@@ -1834,6 +1969,7 @@ function sanitizeProfile(profile = {}, fallback = {}) {
     : (Array.isArray(fallback.lifeCatalog) ? fallback.lifeCatalog : []);
   const lifeCatalog = sanitizeLifeCatalog(rawLifeCatalog);
   const lifeCatalogCustomized = Boolean(profile.lifeCatalogCustomized ?? fallback.lifeCatalogCustomized ?? false);
+  const readingClub = sanitizeReadingClub(profile.readingClub ?? fallback.readingClub ?? null, username);
 
   return {
     name: String(profile.name ?? fallback.name ?? 'Leitor(a)').trim() || 'Leitor(a)',
@@ -1846,7 +1982,8 @@ function sanitizeProfile(profile = {}, fallback = {}) {
     blockedUsers,
     commentsDisabled,
     lifeCatalog,
-    lifeCatalogCustomized
+    lifeCatalogCustomized,
+    readingClub
   };
 }
 
@@ -1983,7 +2120,8 @@ function loadAccountIntoWorkingState(account) {
     blockedUsers: unpacked.blockedUsers,
     commentsDisabled: unpacked.commentsDisabled,
     lifeCatalog: unpacked.lifeCatalog,
-    lifeCatalogCustomized: unpacked.lifeCatalogCustomized
+    lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+    readingClub: unpacked.readingClub
   });
   if (unpacked.following.length > 0 && profile.following.length === 0) {
     profile.following = unpacked.following;
@@ -2034,6 +2172,7 @@ function commitWorkingStateToOwnerAccount() {
     lifeCatalogCustomized: typeof appState.profile?.lifeCatalogCustomized === 'boolean'
       ? appState.profile.lifeCatalogCustomized
       : Boolean(account?.profile?.lifeCatalogCustomized),
+    readingClub: appState.profile?.readingClub ?? account?.profile?.readingClub ?? null,
     following: Array.isArray(appState.profile?.following) && appState.profile.following.length > 0
       ? appState.profile.following
       : existingFollowing
@@ -2078,7 +2217,8 @@ function loadState() {
             blockedUsers: unpacked.blockedUsers,
             commentsDisabled: unpacked.commentsDisabled,
             lifeCatalog: unpacked.lifeCatalog,
-            lifeCatalogCustomized: unpacked.lifeCatalogCustomized
+            lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+            readingClub: unpacked.readingClub
           });
           return {
             userId: acc.userId || generateId('usr'),
@@ -2283,6 +2423,7 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
   const readingSetup = sanitizeReadingSetupKey(profile?.readingSetup);
   const lifeCatalog = sanitizeLifeCatalog(profile?.lifeCatalog);
   const lifeCatalogCustomized = Boolean(profile?.lifeCatalogCustomized);
+  const readingClub = sanitizeReadingClub(profile?.readingClub, profile?.username);
   const superIndicoIds = [...new Set(
     (Array.isArray(books) ? books : [])
       .filter((b) => b && b.superIndico && b.id)
@@ -2300,7 +2441,8 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
         ? [b.title, b.author, b.genre, b.subgenre, b.year, b.coverUrl]
         : [b.title, b.author, b.genre, b.subgenre, b.year]))
     } : {}),
-    ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {})
+    ...(lifeCatalogCustomized ? { lifeCatalogCustomized: true } : {}),
+    ...(readingClub && (readingClub.enabled || readingClub.customized) ? { readingClub } : {})
   };
   return [...cleanClubs, meta];
 }
@@ -2315,6 +2457,7 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
   let superIndicoIds = [];
   let lifeCatalog = [];
   let lifeCatalogCustomized = false;
+  let readingClub = null;
   let passwordHash = '';
 
   for (const item of list) {
@@ -2340,6 +2483,9 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
       if (typeof item.lifeCatalogCustomized === 'boolean') {
         lifeCatalogCustomized = item.lifeCatalogCustomized;
       }
+      if (item.readingClub && typeof item.readingClub === 'object') {
+        readingClub = sanitizeReadingClub(item.readingClub);
+      }
       if (item.passwordHash) {
         passwordHash = String(item.passwordHash);
       }
@@ -2348,7 +2494,7 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
     }
   }
 
-  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, lifeCatalog, lifeCatalogCustomized, passwordHash };
+  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, lifeCatalog, lifeCatalogCustomized, readingClub, passwordHash };
 }
 
 function mergePresetLifeCovers(existingList = [], presetItems = []) {
@@ -3125,7 +3271,8 @@ async function handleOAuthCallbackFromUrl() {
         blockedUsers: rowMeta?.blockedUsers || [],
         commentsDisabled: Boolean(rowMeta?.commentsDisabled),
         lifeCatalog: rowMeta?.lifeCatalog || [],
-        lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized)
+        lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized),
+        readingClub: rowMeta?.readingClub || null
       });
       clubsArr = rowMeta?.clubs || [];
     } else {
@@ -3345,7 +3492,8 @@ window.handleAuthLogin = async function (event) {
           blockedUsers: rowMeta?.blockedUsers || localAcc?.profile?.blockedUsers || [],
           commentsDisabled: Boolean(rowMeta?.commentsDisabled ?? localAcc?.profile?.commentsDisabled),
           lifeCatalog: rowMeta?.lifeCatalog || localAcc?.profile?.lifeCatalog || [],
-          lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized ?? localAcc?.profile?.lifeCatalogCustomized)
+          lifeCatalogCustomized: Boolean(rowMeta?.lifeCatalogCustomized ?? localAcc?.profile?.lifeCatalogCustomized),
+          readingClub: rowMeta?.readingClub || localAcc?.profile?.readingClub || null
         });
         clubsArr = rowMeta?.clubs || [];
       } else if (localAcc) {
@@ -3864,6 +4012,7 @@ window.switchAdminTab = function (tab) {
 
   if (tab === 'catalog') renderAdminCatalog();
   if (tab === 'life') renderAdminLifeCatalog();
+  if (tab === 'club') populateAdminReadingClubForm();
   if (tab === 'profile') {
     populateAdminProfileForm();
     renderAdminClubs();
@@ -5131,6 +5280,132 @@ window.selectPublicProfile = function (username, options = {}) {
   }
 };
 
+function renderReadingClubSection() {
+  const sec = document.getElementById('reading-club-section');
+  if (!sec) return;
+
+  const club = appState?.profile?.readingClub;
+  if (!club || !club.enabled) {
+    sec.classList.add('hidden');
+    sec.innerHTML = '';
+    return;
+  }
+
+  sec.classList.remove('hidden');
+  const slug = getCleanUsername();
+  const isFollowing = isFollowingUser(slug);
+  const currentBook = (appState.books || []).find((b) => b.shelf === 'reading');
+
+  const freeTier = club.freeTier || {};
+  const paidTier = club.paidTier || {};
+  const freePerksHtml = (freeTier.perks || []).map((perk) => `
+    <li class="flex items-start gap-2 text-xs text-stone-600 dark:text-stone-300 leading-snug">
+      <span class="text-emerald-600 dark:text-emerald-400 font-bold shrink-0">✓</span>
+      <span>${escapeHtml(perk)}</span>
+    </li>
+  `).join('');
+  const paidPerksHtml = (paidTier.perks || []).map((perk) => `
+    <li class="flex items-start gap-2 text-xs text-stone-200 leading-snug">
+      <span class="text-amber-400 font-bold shrink-0">✓</span>
+      <span>${escapeHtml(perk)}</span>
+    </li>
+  `).join('');
+
+  const freeCtaHtml = freeTier.ctaUrl
+    ? `<a href="${escapeHtml(freeTier.ctaUrl)}" target="_blank" rel="noopener noreferrer nofollow ugc"
+        class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 text-xs sm:text-sm font-bold transition">
+        <span>${escapeHtml(freeTier.ctaLabel || 'Acompanhar Grátis')}</span>
+        <span>→</span>
+      </a>`
+    : `<button type="button" onclick="toggleFollowUser('${escapeHtml(slug)}', event)"
+        class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition border ${
+          isFollowing
+            ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+            : 'bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 border-transparent'
+        }">
+        <span>${isFollowing ? '✓ Acompanhando Clube' : escapeHtml(freeTier.ctaLabel || 'Acompanhar Grátis')}</span>
+      </button>`;
+
+  const paidCtaHtml = paidTier.ctaUrl
+    ? `<a href="${escapeHtml(paidTier.ctaUrl)}" target="_blank" rel="noopener noreferrer nofollow ugc"
+        class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs sm:text-sm font-extrabold shadow-sm transition">
+        <span>${escapeHtml(paidTier.ctaLabel || 'Quero ser Membro')}</span>
+        <span>→</span>
+      </a>`
+    : `<button type="button" onclick="showToast('As inscrições pagas deste clube serão abertas em breve pelo curador.', '🤝')"
+        class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500/90 hover:bg-amber-400 text-stone-950 text-xs sm:text-sm font-extrabold transition">
+        <span>${escapeHtml(paidTier.ctaLabel || 'Quero ser Membro')} • Em breve</span>
+      </button>`;
+
+  const currentBookPillHtml = currentBook
+    ? `<button type="button" onclick="openBookModal('${escapeHtml(currentBook.id)}')"
+        class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 border border-amber-200 dark:border-amber-800 text-xs font-semibold text-amber-900 dark:text-amber-200 transition">
+        <span>📖 Livro do Mês:</span>
+        <span class="font-bold underline decoration-amber-400/70">${escapeHtml(currentBook.title)}</span>
+      </button>`
+    : '';
+
+  sec.innerHTML = `
+    <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 text-[11px] font-bold uppercase tracking-wider">
+            <span>🤝</span>
+            <span>Clube de Leitura</span>
+          </span>
+          ${club.nextMeeting ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[11px] font-semibold text-stone-600 dark:text-stone-300">🗓️ ${escapeHtml(club.nextMeeting)}</span>` : ''}
+        </div>
+        <h2 class="font-serif text-xl sm:text-2xl font-bold text-stone-900 dark:text-white">${escapeHtml(club.name)}</h2>
+        ${club.tagline ? `<p class="text-xs sm:text-sm text-stone-600 dark:text-stone-300 max-w-2xl">${escapeHtml(club.tagline)}</p>` : ''}
+      </div>
+      ${currentBookPillHtml ? `<div class="shrink-0">${currentBookPillHtml}</div>` : ''}
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Modalidade 1: Aberto (Grátis) -->
+      <div class="rounded-2xl bg-paper-50 dark:bg-stone-800/60 border border-stone-200 dark:border-stone-700 p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">Modalidade 1</p>
+              <h3 class="font-serif text-lg font-bold text-stone-900 dark:text-white">${escapeHtml(freeTier.title || 'Aberto (Vitrine)')}</h3>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-stone-200/80 dark:bg-stone-700 text-stone-800 dark:text-stone-100 text-xs font-extrabold">
+              ${escapeHtml(freeTier.priceLabel || 'Grátis')}
+            </span>
+          </div>
+          <ul class="space-y-2">${freePerksHtml}</ul>
+        </div>
+        <div>${freeCtaHtml}</div>
+      </div>
+
+      <!-- Modalidade 2: Membro do Clube (Pago) -->
+      <div class="rounded-2xl bg-gradient-to-br from-stone-950 via-stone-900 to-stone-950 border border-amber-500/50 p-5 text-white shadow-soft flex flex-col justify-between gap-4">
+        <div class="space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <p class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Modalidade 2</p>
+                ${club.badge ? `<span class="px-2 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[10px] font-extrabold uppercase tracking-wider">${escapeHtml(club.badge)}</span>` : ''}
+              </div>
+              <h3 class="font-serif text-lg font-bold text-white mt-0.5">${escapeHtml(paidTier.title || 'Membro do Clube')}</h3>
+            </div>
+            <span class="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-xs sm:text-sm font-extrabold shrink-0">
+              ${escapeHtml(paidTier.priceLabel || 'R$ 19,90/mês')}
+            </span>
+          </div>
+          <ul class="space-y-2">${paidPerksHtml}</ul>
+        </div>
+        <div>${paidCtaHtml}</div>
+      </div>
+    </div>
+
+    <p class="text-[11px] text-stone-500 dark:text-stone-400">
+      💡 O livro não está incluso na mensalidade — cada participante compra ou lê no formato que preferir (físico ou Kindle).
+    </p>
+  `;
+}
+
 function renderDigitalReadingHubLinks() {
   const kuEl = document.getElementById('hub-link-kindle-unlimited');
   const audibleEl = document.getElementById('hub-link-audible');
@@ -5155,6 +5430,7 @@ function renderPublicShelf() {
 
   renderPublicProfilesDirectory();
   renderPublicProfile();
+  renderReadingClubSection();
   renderDigitalReadingHubLinks();
 
   const allBooks = appState.books || [];
@@ -7680,7 +7956,8 @@ window.handleSaveProfile = async function (event) {
     blockedUsers: appState.profile?.blockedUsers || [],
     commentsDisabled: Boolean(document.getElementById('cfg-comments-disabled')?.checked),
     lifeCatalog: appState.profile?.lifeCatalog || [],
-    lifeCatalogCustomized: Boolean(appState.profile?.lifeCatalogCustomized)
+    lifeCatalogCustomized: Boolean(appState.profile?.lifeCatalogCustomized),
+    readingClub: appState.profile?.readingClub || null
   });
 
   // Se estiver editando a conta padrão (@leitoracriativa) com outro @username, preserva o perfil padrão e cria um novo separado
@@ -7742,6 +8019,119 @@ window.handleSaveProfile = async function (event) {
   updateAuthHeaderUI();
   renderAll();
   showToast('Perfil atualizado com sucesso!', '✅');
+  await syncProfileInBackground();
+};
+
+function populateAdminReadingClubForm() {
+  const enabledEl = document.getElementById('club-cfg-enabled');
+  if (!enabledEl) return;
+
+  const club = appState?.profile?.readingClub || createDefaultReadingClub();
+  const freeTier = club.freeTier || {};
+  const paidTier = club.paidTier || {};
+
+  enabledEl.checked = Boolean(club.enabled);
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val ?? '';
+  };
+
+  setVal('club-cfg-name', club.name || '');
+  setVal('club-cfg-tagline', club.tagline || '');
+  setVal('club-cfg-badge', club.badge || '');
+  setVal('club-cfg-meeting', club.nextMeeting || '');
+
+  setVal('club-free-title', freeTier.title || 'Aberto (Vitrine)');
+  setVal('club-free-price', freeTier.priceLabel || 'Grátis');
+  setVal('club-free-perks', (freeTier.perks || []).join('\n'));
+  setVal('club-free-cta-label', freeTier.ctaLabel || 'Acompanhar Grátis');
+  setVal('club-free-cta-url', freeTier.ctaUrl || '');
+
+  setVal('club-paid-title', paidTier.title || 'Membro do Clube');
+  setVal('club-paid-price', paidTier.priceLabel || 'R$ 19,90/mês');
+  setVal('club-paid-perks', (paidTier.perks || []).join('\n'));
+  setVal('club-paid-cta-label', paidTier.ctaLabel || 'Quero ser Membro');
+  setVal('club-paid-cta-url', paidTier.ctaUrl || '');
+}
+
+window.handleSaveReadingClub = async function (event) {
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  if (!authSession) {
+    openAuthModal('login');
+    return;
+  }
+
+  const getVal = (id) => String(document.getElementById(id)?.value || '').trim();
+  const enabled = Boolean(document.getElementById('club-cfg-enabled')?.checked);
+  const name = getVal('club-cfg-name') || 'Clube de Leitura';
+  const tagline = getVal('club-cfg-tagline');
+  const badge = getVal('club-cfg-badge');
+  const nextMeeting = getVal('club-cfg-meeting');
+
+  const freeTitle = getVal('club-free-title') || 'Aberto (Vitrine)';
+  const freePrice = getVal('club-free-price') || 'Grátis';
+  const freePerksRaw = getVal('club-free-perks');
+  const freeCtaLabel = getVal('club-free-cta-label') || 'Acompanhar Grátis';
+  const freeRawUrl = getVal('club-free-cta-url');
+
+  const paidTitle = getVal('club-paid-title') || 'Membro do Clube';
+  const paidPrice = getVal('club-paid-price') || 'R$ 19,90/mês';
+  const paidPerksRaw = getVal('club-paid-perks');
+  const paidCtaLabel = getVal('club-paid-cta-label') || 'Quero ser Membro';
+  const paidRawUrl = getVal('club-paid-cta-url');
+
+  const textFields = [name, tagline, badge, nextMeeting, freeTitle, freePrice, freePerksRaw, freeCtaLabel, paidTitle, paidPrice, paidPerksRaw, paidCtaLabel];
+  for (const fieldVal of textFields) {
+    const err = findProhibitedContentReason(fieldVal);
+    if (err) {
+      showToast(err, '🛡️');
+      return;
+    }
+  }
+
+  const freeSafeUrl = freeRawUrl ? safeClubCheckoutUrl(freeRawUrl) : '';
+  if (freeRawUrl && !freeSafeUrl) {
+    showToast('Link da Modalidade 1 inválido ou não permitido. Use plataformas oficiais (WhatsApp, Instagram, Apoia.se, Forms, etc.).', '🛡️');
+    return;
+  }
+
+  const paidSafeUrl = paidRawUrl ? safeClubCheckoutUrl(paidRawUrl) : '';
+  if (paidRawUrl && !paidSafeUrl) {
+    showToast('Link de pagamento não permitido. Use Apoia.se, Catarse, Kiwify, Hotmart, Stripe, Mercado Pago, Sympla, WhatsApp ou Forms.', '🛡️');
+    return;
+  }
+
+  const updatedClub = sanitizeReadingClub({
+    enabled,
+    customized: true,
+    name,
+    tagline,
+    badge,
+    nextMeeting,
+    freeTier: {
+      title: freeTitle,
+      priceLabel: freePrice,
+      perks: freePerksRaw.split(/\r?\n/),
+      ctaLabel: freeCtaLabel,
+      ctaUrl: freeSafeUrl
+    },
+    paidTier: {
+      title: paidTitle,
+      priceLabel: paidPrice,
+      perks: paidPerksRaw.split(/\r?\n/),
+      ctaLabel: paidCtaLabel,
+      ctaUrl: paidSafeUrl
+    }
+  }, appState.profile?.username);
+
+  appState.profile = sanitizeProfile({
+    ...appState.profile,
+    readingClub: updatedClub
+  });
+
+  commitWorkingStateToOwnerAccount();
+  renderAll();
+  showToast(enabled ? 'Clube de Leitura ativado e salvo na sua estante!' : 'Configurações do Clube de Leitura salvas!', '🤝');
   await syncProfileInBackground();
 };
 
@@ -7858,7 +8248,12 @@ window.importBackupJson = function (event) {
             passwordHash: acc.passwordHash || unpacked.passwordHash || '',
             profile: sanitizeProfile(acc.profile, {
               following: unpacked.following,
-              readingSetup: unpacked.readingSetup
+              readingSetup: unpacked.readingSetup,
+              blockedUsers: unpacked.blockedUsers,
+              commentsDisabled: unpacked.commentsDisabled,
+              lifeCatalog: unpacked.lifeCatalog,
+              lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+              readingClub: unpacked.readingClub
             }),
             clubs: unpacked.clubs,
             books: Array.isArray(acc.books) ? acc.books.map(sanitizeBook) : []
@@ -7957,7 +8352,8 @@ function hydrateFromSsrData() {
     blockedUsers: unpacked.blockedUsers,
     commentsDisabled: unpacked.commentsDisabled,
     lifeCatalog: unpacked.lifeCatalog,
-    lifeCatalogCustomized: unpacked.lifeCatalogCustomized
+    lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+    readingClub: unpacked.readingClub
   });
 
   const hydratedAcc = {
@@ -8001,6 +8397,7 @@ function renderAll() {
   }
   if (document.getElementById('admin-catalog-list')) renderAdminCatalog();
   if (document.getElementById('admin-life-list')) renderAdminLifeCatalog();
+  if (document.getElementById('club-cfg-enabled')) populateAdminReadingClubForm();
   if (document.getElementById('cfg-name')) populateAdminProfileForm();
   if (document.getElementById('admin-clubs-list')) renderAdminClubs();
   if (document.getElementById('admin-blocked-users-list')) renderAdminBlockedUsers();
