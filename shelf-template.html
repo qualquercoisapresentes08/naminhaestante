@@ -117,7 +117,7 @@
     <div class="max-w-5xl mx-auto pointer-events-auto">
       <nav class="bg-white/90 dark:bg-stone-900/90 backdrop-blur-md border border-stone-200/80 dark:border-stone-800 rounded-2xl shadow-soft px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
         <!-- Marca & Rota Simulada -->
-        <div class="flex items-center gap-2.5 min-w-0">
+        <a href="/" class="flex items-center gap-2.5 min-w-0 hover:opacity-90 transition" title="Ir para a vitrine inicial">
           <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-600 to-terracotta-600 text-white flex items-center justify-center shadow-sm shrink-0">
             <i data-lucide="library" class="w-5 h-5"></i>
           </div>
@@ -125,9 +125,9 @@
             <div class="flex items-center gap-1.5">
               <span class="font-serif font-bold text-base sm:text-lg tracking-tight truncate">Na Minha Estante</span>
             </div>
-            <p id="header-route-preview" class="text-[11px] text-stone-500 dark:text-stone-400 truncate">/leitoracriativa</p>
+            <p id="header-route-preview" class="text-[11px] text-stone-500 dark:text-stone-400 truncate">/vitrine_atual</p>
           </div>
-        </div>
+        </a>
 
         <!-- Alternância Estante Pública / Painel + Ações -->
         <div class="flex items-center gap-1.5 sm:gap-2">
@@ -188,10 +188,10 @@
     <!-- =========================================================
          VISÃO 1: PÁGINA DA ESTANTE DO USUÁRIO (/oseunome)
          ========================================================= -->
-    <section id="view-public" class="space-y-8 animate-fade-up">
+    <section id="view-public" class="flex flex-col gap-8 animate-fade-up">
 
       <!-- Barra Rápida da Comunidade & Busca Global no Topo -->
-      <div id="community-top-shortcut-bar" class="rounded-2xl bg-white/95 dark:bg-stone-900/95 border border-stone-200/80 dark:border-stone-800 shadow-sm px-4 py-3.5 space-y-3">
+      <div id="community-top-shortcut-bar" class="order-1 rounded-2xl bg-white/95 dark:bg-stone-900/95 border border-stone-200/80 dark:border-stone-800 shadow-sm px-4 py-3.5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex items-center gap-2.5 flex-wrap">
             <span class="text-xs sm:text-sm font-bold text-stone-700 dark:text-stone-200 flex items-center gap-1.5">
@@ -205,7 +205,7 @@
             <button type="button" onclick="scrollToCommunityDirectory()"
               class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 dark:bg-stone-800 dark:hover:bg-stone-700 text-stone-700 dark:text-stone-200 text-xs font-semibold transition">
               <i data-lucide="users" class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"></i>
-              <span>Explorar Leitores ↓</span>
+              <span>Explorar Leitores</span>
             </button>
 
             <button type="button" onclick="openFollowingInDirectory()"
@@ -307,6 +307,8 @@
         <div id="platform-search-results" class="hidden pt-3 border-t border-stone-100 dark:border-stone-800 space-y-5"></div>
       </div>
 
+      <!-- Estante Ativa em Destaque -->
+      <div id="active-shelf-wrapper" class="order-2 space-y-8">
       <!-- Cabeçalho do Perfil em Destaque -->
       <div id="active-profile-card" class="scroll-mt-24 relative overflow-hidden rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-soft p-6 sm:p-8 transition-all duration-500">
         <div class="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-amber-100/70 via-transparent to-transparent dark:from-amber-900/20 pointer-events-none"></div>
@@ -552,14 +554,15 @@
           Ver toda a estante
         </button>
       </div>
+      </div>
 
       <!-- Diretório de Pessoas Cadastradas & Busca Global na Plataforma -->
-      <div id="public-profiles-section" class="scroll-mt-24 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm p-4 sm:p-6 space-y-4">
+      <div id="public-profiles-section" class="order-3 scroll-mt-24 rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-sm p-4 sm:p-6 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
               <i data-lucide="users" class="w-4 h-4 text-amber-600 dark:text-amber-400"></i>
-              <span>Vitrines Editoriais &amp; Estantes da Comunidade</span>
+              <span>Estantes da Comunidade &amp; Vitrines Editoriais</span>
             </h2>
             <span id="public-profiles-count" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">Vitrines &amp; Comunidade</span>
           </div>
@@ -571,12 +574,12 @@
           </button>
         </div>
 
-        <!-- Cards das Pessoas Cadastradas -->
-        <div id="public-profiles-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"></div>
+        <!-- Cards das Pessoas Cadastradas & Vitrines -->
+        <div id="public-profiles-list" class="space-y-6"></div>
       </div>
 
       <!-- Rodapé discreto de transparência legal e afiliados -->
-      <footer class="pt-4 pb-6 text-center text-xs text-stone-500 dark:text-stone-400 space-y-1.5">
+      <footer class="order-4 pt-4 pb-6 text-center text-xs text-stone-500 dark:text-stone-400 space-y-1.5">
         <p>
           Vitrine literária criada com <span class="font-semibold text-stone-700 dark:text-stone-300">Na Minha Estante</span>.
         </p>
@@ -934,6 +937,6 @@
 
   <!-- SSR:STATE -->
   <!-- Lógica da Aplicação -->
-  <script src="app.js?v=20261202vitrines"></script>
+  <script src="app.js?v=20261202order"></script>
 </body>
 </html>

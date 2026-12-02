@@ -492,9 +492,11 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
     `<meta name="twitter:image" content="${escapeHtml(ogImage)}" />`
   ].join('\n  ');
 
+  const isHomeRoute = !normalizeUsername(requestedParam);
   const jsonLd = buildJsonLd(profile, books, shelfUrl, origin);
   const ssrStatePayload = {
     requestedUsername: requestedParam || cleanUser,
+    isHomeRoute,
     profile,
     books,
     comments
@@ -505,6 +507,11 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
   const wishlistBooks = (books || []).filter((b) => b.shelf === 'wishlist');
 
   let html = template;
+  if (isHomeRoute) {
+    html = html
+      .replace('<div id="active-shelf-wrapper" class="order-2 space-y-8">', '<div id="active-shelf-wrapper" class="order-3 space-y-8">')
+      .replace('<div id="public-profiles-section" class="order-3 ', '<div id="public-profiles-section" class="order-2 ');
+  }
   html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${escapeHtml(pageTitle)}</title>`);
   html = html.replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${escapeHtml(metaDesc)}" />`);
   if (/<!-- SSR:META:START -->[\s\S]*?<!-- SSR:META:END -->/.test(html)) {

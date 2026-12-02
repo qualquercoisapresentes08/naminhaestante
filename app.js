@@ -1635,24 +1635,128 @@ window.handleBookCoverError = function (img, title = '', author = '', bookId = '
   });
 };
 
-window.handleAvatarError = function (img, name) {
-  if (img.dataset.fallbackApplied === '1') return;
-  img.dataset.fallbackApplied = '1';
-  const initials = escapeHtml(
-    (name || 'NM')
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((p) => p[0] || '')
-      .join('')
-      .toUpperCase()
-  );
+const EDITORIAL_AVATAR_PALETTES = [
+  ['#6D1D3A', '#9A2E52', '#F6D6A6', '#FFF8F1'],
+  ['#0F4C3A', '#19725A', '#FDE68A', '#F4FFF9'],
+  ['#162C5B', '#254A8E', '#FCD34D', '#F5F8FF'],
+  ['#4A1D5E', '#73318D', '#F9D89C', '#FCF7FF'],
+  ['#9E3C1E', '#C85A32', '#FDE68A', '#FFF8F3'],
+  ['#7C4D0C', '#B47717', '#FEF3C7', '#FFFDF5'],
+  ['#3F4F21', '#5E7432', '#FDE68A', '#FAFCF4'],
+  ['#2D2A6E', '#4945A3', '#FCD34D', '#F6F6FF'],
+  ['#432818', '#6F452B', '#F3D5B5', '#FFF9F3'],
+  ['#0D4A55', '#157484', '#FDE68A', '#F2FCFE'],
+  ['#7F1D1D', '#B93838', '#FECACA', '#FFF5F5'],
+  ['#1F242D', '#363E4D', '#F59E0B', '#F9FAFB']
+];
+
+function hashStringDeterministic(str) {
+  const s = String(str || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function extractAvatarInitials(name, username = '') {
+  const raw = String(name || username || 'NM')
+    .replace(/&/g, ' ')
+    .replace(/[_.-]+/g, ' ')
+    .trim();
+  const stop = new Set(['de', 'da', 'do', 'dos', 'das', 'e']);
+  const tokens = raw.split(/\s+/).filter(Boolean);
+  const meaningful = tokens.filter((t) => !stop.has(t.toLowerCase()));
+  const pool = meaningful.length > 0 ? meaningful : tokens;
+  if (pool.length >= 2) {
+    return `${pool[0][0] || ''}${pool[1][0] || ''}`.toUpperCase();
+  }
+  if (pool.length === 1) {
+    return pool[0].slice(0, 2).toUpperCase() || 'NM';
+  }
+  return 'NM';
+}
+
+function buildCreativeAvatarDataUri(name, username = '', { compact = false } = {}) {
+  const cleanSlug = normalizeUsername(username || '');
+  const seedKey = cleanSlug || normalizeSearchText(name || '') || 'leitor';
+  const hash = hashStringDeterministic(seedKey);
+  const palette = EDITORIAL_AVATAR_PALETTES[hash % EDITORIAL_AVATAR_PALETTES.length];
+  const patternIdx = Math.floor(hash / EDITORIAL_AVATAR_PALETTES.length) % 6;
+  const [bg1, bg2, accent, textCol] = palette;
+
+  const initials = escapeHtml(extractAvatarInitials(name, cleanSlug));
+  const rawBadge = cleanSlug ? `@${cleanSlug}` : String(name || '').trim();
+  const shortBadge = rawBadge.length > 14 ? `${rawBadge.slice(0, 13)}…` : rawBadge;
+  const safeBadge = escapeHtml(shortBadge);
+  const gradId = `av_g_${hash.toString(36)}`;
+
+  let ornamentSvg = '';
+  switch (patternIdx) {
+    case 0:
+      ornamentSvg = `
+        <circle cx="100" cy="100" r="88" fill="none" stroke="${accent}" stroke-width="2" stroke-opacity="0.48"/>
+        <circle cx="100" cy="100" r="78" fill="none" stroke="${accent}" stroke-width="1.2" stroke-dasharray="4 5" stroke-opacity="0.38"/>`;
+      break;
+    case 1:
+      ornamentSvg = `
+        <path d="M 24 148 Q 100 18 176 148" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.36"/>
+        <polygon points="100,18 104,28 114,28 106,34 109,44 100,38 91,44 94,34 86,28 96,28" fill="${accent}" fill-opacity="0.65"/>`;
+      break;
+    case 2:
+      ornamentSvg = `
+        <rect x="26" y="18" width="4" height="164" rx="2" fill="${accent}" fill-opacity="0.24"/>
+        <rect x="35" y="18" width="2" height="164" rx="1" fill="${accent}" fill-opacity="0.18"/>
+        <rect x="170" y="18" width="4" height="164" rx="2" fill="${accent}" fill-opacity="0.24"/>`;
+      break;
+    case 3:
+      ornamentSvg = `
+        <rect x="44" y="44" width="112" height="112" rx="12" transform="rotate(45 100 100)" fill="none" stroke="${accent}" stroke-width="2" stroke-opacity="0.32"/>
+        <circle cx="100" cy="22" r="3" fill="${accent}" fill-opacity="0.55"/>`;
+      break;
+    case 4:
+      ornamentSvg = `
+        <circle cx="38" cy="48" r="3" fill="${accent}" fill-opacity="0.65"/>
+        <circle cx="162" cy="54" r="2.5" fill="${accent}" fill-opacity="0.55"/>
+        <circle cx="152" cy="144" r="3" fill="${accent}" fill-opacity="0.45"/>
+        <path d="M 38 48 Q 100 22 162 54" fill="none" stroke="${accent}" stroke-width="1.3" stroke-opacity="0.28"/>`;
+      break;
+    default:
+      ornamentSvg = `
+        <circle cx="100" cy="100" r="84" fill="none" stroke="${accent}" stroke-width="2.2" stroke-dasharray="2 7" stroke-linecap="round" stroke-opacity="0.5"/>
+        <rect x="78" y="24" width="44" height="3" rx="1.5" fill="${accent}" fill-opacity="0.55"/>`;
+      break;
+  }
+
+  const labelPillSvg = !compact && safeBadge
+    ? `<rect x="34" y="148" width="132" height="24" rx="12" fill="#000000" fill-opacity="0.22" stroke="${accent}" stroke-width="0.9" stroke-opacity="0.45"/>
+       <text x="100" y="164" text-anchor="middle" fill="${accent}" font-family="system-ui, -apple-system, sans-serif" font-size="13" font-weight="600">${safeBadge}</text>`
+    : '';
+  const textY = !compact && safeBadge ? 112 : 120;
+  const fontSize = !compact && safeBadge ? 66 : 74;
+
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
-      <rect width="200" height="200" fill="#C85A32"/>
-      <text x="100" y="114" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-size="72" font-weight="bold">${initials}</text>
+      <defs>
+        <linearGradient id="${gradId}" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${bg1}"/>
+          <stop offset="100%" stop-color="${bg2}"/>
+        </linearGradient>
+      </defs>
+      <rect width="200" height="200" fill="url(#${gradId})"/>
+      ${ornamentSvg}
+      <text x="100" y="${textY}" text-anchor="middle" fill="${textCol}" font-family="Georgia, 'Times New Roman', serif" font-size="${fontSize}" font-weight="bold" letter-spacing="2">${initials}</text>
+      ${labelPillSvg}
     </svg>
   `.trim();
-  img.src = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+window.handleAvatarError = function (img, name, username = '') {
+  if (!img || img.dataset.fallbackApplied === '1') return;
+  img.dataset.fallbackApplied = '1';
+  img.src = buildCreativeAvatarDataUri(name, username);
 };
 
 /**
@@ -2479,7 +2583,7 @@ function mergeEditorialVitrinesIntoAccounts(accounts = []) {
     if (slug) existingBySlug.set(slug, idx);
   });
 
-  const toPrepend = [];
+  const toAppend = [];
   for (const vitrine of editorialVitrinesCache) {
     const cleanVitrine = sanitizeEditorialVitrineAccount(vitrine);
     if (!cleanVitrine) continue;
@@ -2492,10 +2596,52 @@ function mergeEditorialVitrinesIntoAccounts(accounts = []) {
         list[idx] = cleanVitrine;
       }
     } else {
-      toPrepend.push(cleanVitrine);
+      toAppend.push(cleanVitrine);
     }
   }
-  return [...toPrepend, ...list];
+  return [...list, ...toAppend];
+}
+
+function isHomeDirectoryFirstRoute() {
+  return !getRequestedUsernameFromUrl();
+}
+
+function syncPublicDirectoryPlacement() {
+  const viewPublic = document.getElementById('view-public');
+  const dirEl = document.getElementById('public-profiles-section');
+  const shelfEl = document.getElementById('active-shelf-wrapper');
+  if (!viewPublic || !dirEl || !shelfEl) return;
+
+  const homeFirst = isHomeDirectoryFirstRoute();
+  dirEl.classList.remove('order-2', 'order-3');
+  shelfEl.classList.remove('order-2', 'order-3');
+  dirEl.classList.add(homeFirst ? 'order-2' : 'order-3');
+  shelfEl.classList.add(homeFirst ? 'order-3' : 'order-2');
+
+  const children = [...viewPublic.children];
+  const dirIdx = children.indexOf(dirEl);
+  const shelfIdx = children.indexOf(shelfEl);
+  if (homeFirst && dirIdx > shelfIdx) {
+    viewPublic.insertBefore(dirEl, shelfEl);
+  } else if (!homeFirst && shelfIdx > dirIdx) {
+    viewPublic.insertBefore(shelfEl, dirEl);
+  }
+}
+
+function sortCommunityAccounts(accounts = []) {
+  return [...(Array.isArray(accounts) ? accounts : [])].sort((a, b) => {
+    const booksA = Array.isArray(a?.books) ? a.books.length : 0;
+    const booksB = Array.isArray(b?.books) ? b.books.length : 0;
+    const lifeA = Array.isArray(a?.profile?.lifeCatalog) ? a.profile.lifeCatalog.length : 0;
+    const lifeB = Array.isArray(b?.profile?.lifeCatalog) ? b.profile.lifeCatalog.length : 0;
+    const totalDiff = (booksB + lifeB) - (booksA + lifeA);
+    if (totalDiff !== 0) return totalDiff;
+    const booksDiff = booksB - booksA;
+    if (booksDiff !== 0) return booksDiff;
+    const nameA = String(a?.profile?.name || a?.profile?.username || '');
+    const nameB = String(b?.profile?.name || b?.profile?.username || '');
+    return nameA.localeCompare(nameB, 'pt-BR');
+  });
 }
 
 async function ensureEditorialVitrinesLoaded() {
@@ -4568,12 +4714,9 @@ function renderPublicProfile() {
   const avatarEl = document.getElementById('profile-avatar');
   avatarEl.dataset.fallbackApplied = '';
   avatarEl.onerror = function () {
-    handleAvatarError(this, p.name);
+    handleAvatarError(this, p.name, cleanUser);
   };
-  avatarEl.src = safeUrl(p.avatarUrl, '') || (() => {
-    handleAvatarError(avatarEl, p.name);
-    return avatarEl.src;
-  })();
+  avatarEl.src = safeUrl(p.avatarUrl, '') || buildCreativeAvatarDataUri(p.name, cleanUser);
 
   const igLink = document.getElementById('profile-instagram-link');
   const validIg = safeInstagramUrl(p.instagramUrl);
@@ -4882,18 +5025,8 @@ function renderPlatformSearchResults(accounts, qNorm, filteredAccounts = null) {
       const p = acc.profile || {};
       const slug = normalizeUsername(p.username) || 'oseunome';
       const bookCount = Array.isArray(acc.books) ? acc.books.length : 0;
-      const avatarSrc = safeUrl(p.avatarUrl, '');
-      const initials = escapeHtml(
-        (p.name || slug || 'NM')
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((part) => part[0] || '')
-          .join('')
-          .toUpperCase()
-      );
-      const avatarHtml = avatarSrc
-        ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(p.name || slug)}" onerror="handleAvatarError(this, '${escapeHtml(p.name || slug)}')" class="w-10 h-10 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-stone-700" />`
-        : `<div class="w-10 h-10 rounded-full bg-gradient-to-br from-amber-500 to-terracotta-600 text-white font-serif font-bold text-xs flex items-center justify-center shrink-0">${initials}</div>`;
+      const avatarSrc = safeUrl(p.avatarUrl, '') || buildCreativeAvatarDataUri(p.name || slug, slug, { compact: true });
+      const avatarHtml = `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(p.name || slug)}" onerror="handleAvatarError(this, '${escapeHtml(p.name || slug)}', '${escapeHtml(slug)}')" class="w-10 h-10 rounded-full object-cover shrink-0 bg-stone-200 dark:bg-stone-700" />`;
       return `
         <button type="button" onclick="selectPublicProfile('${escapeHtml(slug)}')"
           class="flex items-center gap-3 p-2.5 rounded-2xl bg-paper-50 hover:bg-amber-50/70 dark:bg-stone-800/60 dark:hover:bg-stone-800 border border-stone-200/80 dark:border-stone-700/80 text-left transition min-w-0">
@@ -5258,127 +5391,123 @@ function renderPublicProfilesDirectory() {
   const showUsersGrid = platformSearchScope === 'all' || platformSearchScope === 'users' || platformSearchScope === 'following';
   listEl.classList.toggle('hidden', !showUsersGrid);
 
-  if (showUsersGrid) {
-    const profileCardsHtml = filteredAccounts.map((acc) => {
-      const p = acc.profile || {};
-      const slug = normalizeUsername(p.username) || 'oseunome';
-      const isVitrine = isEditorialVitrine(acc);
-      const isActive = slug === activeSlug;
-      const isOwnCard = Boolean(ownSlug && slug === ownSlug);
-      const isFollowing = followingSet.has(slug);
-      const followersCount = getFollowersListForUser(slug).length;
-      const books = Array.isArray(acc.books) ? acc.books : [];
-      const clubs = Array.isArray(acc.clubs) ? acc.clubs : [];
-      const bookCount = books.length;
-      const lifeCount = Array.isArray(p.lifeCatalog) ? p.lifeCatalog.length : 0;
-      const currentReading = books.find((b) => b.shelf === 'reading');
-      const avatarSrc = safeUrl(p.avatarUrl, '');
-      const initials = escapeHtml(
-        (p.name || slug || 'NM')
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((part) => part[0] || '')
-          .join('')
-          .toUpperCase()
-      );
+function renderProfileCardHtml(acc, { activeSlug, ownSlug, followingSet }) {
+  const p = acc.profile || {};
+  const slug = normalizeUsername(p.username) || 'oseunome';
+  const isVitrine = isEditorialVitrine(acc);
+  const isActive = slug === activeSlug;
+  const isOwnCard = Boolean(ownSlug && slug === ownSlug);
+  const isFollowing = followingSet.has(slug);
+  const followersCount = getFollowersListForUser(slug).length;
+  const books = Array.isArray(acc.books) ? acc.books : [];
+  const clubs = Array.isArray(acc.clubs) ? acc.clubs : [];
+  const bookCount = books.length;
+  const lifeCount = Array.isArray(p.lifeCatalog) ? p.lifeCatalog.length : 0;
+  const currentReading = books.find((b) => b.shelf === 'reading');
+  const avatarSrc = safeUrl(p.avatarUrl, '') || buildCreativeAvatarDataUri(p.name || slug, slug);
 
-      const avatarHtml = avatarSrc
-        ? `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(p.name || slug)}" onerror="handleAvatarError(this, '${escapeHtml(p.name || slug)}')" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-4 ring-paper-100 dark:ring-stone-700 shadow-md shrink-0 bg-stone-200 dark:bg-stone-700" />`
-        : `<div class="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-terracotta-500 text-white font-serif font-bold text-xl flex items-center justify-center ring-4 ring-paper-100 dark:ring-stone-700 shadow-md shrink-0">${initials}</div>`;
+  const avatarHtml = `<img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(p.name || slug)}" onerror="handleAvatarError(this, '${escapeHtml(p.name || slug)}', '${escapeHtml(slug)}')" class="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-4 ring-paper-100 dark:ring-stone-700 shadow-md shrink-0 bg-stone-200 dark:bg-stone-700" />`;
 
-      const visibleClubs = clubs.slice(0, 2);
-      const extraClubs = clubs.length > 2 ? clubs.length - 2 : 0;
-      const clubsBadgesHtml = visibleClubs.length > 0
-        ? `<div class="flex flex-wrap items-center justify-center gap-1 w-full">
-            ${visibleClubs.map((c) => `
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-medium text-stone-700 dark:text-stone-300 max-w-full truncate">
-                <span>${escapeHtml(c.emoji || '📚')}</span>
-                <span class="truncate">${escapeHtml(c.name)}</span>
-              </span>
-            `).join('')}
-            ${extraClubs > 0 ? `<span class="text-[10px] font-semibold text-stone-400">+${extraClubs}</span>` : ''}
-          </div>`
-        : '';
+  const visibleClubs = clubs.slice(0, 2);
+  const extraClubs = clubs.length > 2 ? clubs.length - 2 : 0;
+  const clubsBadgesHtml = visibleClubs.length > 0
+    ? `<div class="flex flex-wrap items-center justify-center gap-1 w-full">
+        ${visibleClubs.map((c) => `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-medium text-stone-700 dark:text-stone-300 max-w-full truncate">
+            <span>${escapeHtml(c.emoji || '📚')}</span>
+            <span class="truncate">${escapeHtml(c.name)}</span>
+          </span>
+        `).join('')}
+        ${extraClubs > 0 ? `<span class="text-[10px] font-semibold text-stone-400">+${extraClubs}</span>` : ''}
+      </div>`
+    : '';
 
-      const readingBadgeHtml = currentReading
-        ? `<div class="w-full px-2.5 py-1 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 text-[10px] font-semibold text-amber-900 dark:text-amber-200 truncate">
-            📖 Lendo: ${escapeHtml(currentReading.title)}
-          </div>`
-        : '';
+  const readingBadgeHtml = currentReading
+    ? `<div class="w-full px-2.5 py-1 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/70 dark:border-amber-800/50 text-[10px] font-semibold text-amber-900 dark:text-amber-200 truncate">
+        📖 Lendo: ${escapeHtml(currentReading.title)}
+      </div>`
+    : '';
 
-      const followCardBtnHtml = isOwnCard
-        ? ''
-        : `<button type="button" onclick="toggleFollowUser('${escapeHtml(slug)}', event)"
-            class="shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition border ${
-              isFollowing
-                ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
-            }" title="${isFollowing ? 'Deixar de seguir' : 'Seguir estante'}">
-            ${isFollowing ? '✓ Seguindo' : '➕ Seguir'}
-          </button>`;
+  const followCardBtnHtml = isOwnCard
+    ? ''
+    : `<button type="button" onclick="toggleFollowUser('${escapeHtml(slug)}', event)"
+        class="shrink-0 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition border ${
+          isFollowing
+            ? 'bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+            : 'bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
+        }" title="${isFollowing ? 'Deixar de seguir' : 'Seguir estante'}">
+        ${isFollowing ? '✓ Seguindo' : '➕ Seguir'}
+      </button>`;
 
-      return `
-        <div role="button" tabindex="0" onclick="selectPublicProfile('${escapeHtml(slug)}')"
-          onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectPublicProfile('${escapeHtml(slug)}'); }"
-          class="group cursor-pointer relative min-h-[320px] h-full rounded-2xl p-4 border flex flex-col items-center justify-between gap-2.5 text-center transition focus:outline-none focus:ring-2 focus:ring-amber-500 ${
-            isActive
-              ? 'bg-gradient-to-b from-amber-50 to-white dark:from-amber-950/40 dark:to-stone-900 border-amber-400 dark:border-amber-600 shadow-soft ring-2 ring-amber-400/40'
-              : 'bg-paper-50 hover:bg-white dark:bg-stone-800/60 dark:hover:bg-stone-800 border-stone-200/80 dark:border-stone-700/80 hover:shadow-soft'
-          }">
-          <div class="w-full flex justify-between items-center gap-1 min-h-[1.25rem]">
-            ${isVitrine
-              ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-800/60">🏛️ Vitrine Editorial</span>'
-              : (isDemoAccount(acc)
-                ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200">Exemplo</span>'
-                : '<span></span>')}
-            ${isActive
-              ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-stone-950">✓ Estante Ativa</span>'
-              : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/70 dark:bg-stone-700/70 text-stone-600 dark:text-stone-300 opacity-85 group-hover:opacity-100">${isVitrine ? 'Curadoria' : 'Perfil'}</span>`}
-          </div>
+  return `
+    <div role="button" tabindex="0" onclick="selectPublicProfile('${escapeHtml(slug)}')"
+      onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); selectPublicProfile('${escapeHtml(slug)}'); }"
+      class="group cursor-pointer relative min-h-[320px] h-full rounded-2xl p-4 border flex flex-col items-center justify-between gap-2.5 text-center transition focus:outline-none focus:ring-2 focus:ring-amber-500 ${
+        isActive
+          ? 'bg-gradient-to-b from-amber-50 to-white dark:from-amber-950/40 dark:to-stone-900 border-amber-400 dark:border-amber-600 shadow-soft ring-2 ring-amber-400/40'
+          : 'bg-paper-50 hover:bg-white dark:bg-stone-800/60 dark:hover:bg-stone-800 border-stone-200/80 dark:border-stone-700/80 hover:shadow-soft'
+      }">
+      <div class="w-full flex justify-between items-center gap-1 min-h-[1.25rem]">
+        ${isVitrine
+          ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-800/60">🏛️ Vitrine Editorial</span>'
+          : (isDemoAccount(acc)
+            ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200">Exemplo</span>'
+            : '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">✨ Leitor Real</span>')}
+        ${isActive
+          ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-stone-950">✓ Estante Ativa</span>'
+          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/70 dark:bg-stone-700/70 text-stone-600 dark:text-stone-300 opacity-85 group-hover:opacity-100">${isVitrine ? 'Curadoria' : 'Perfil'}</span>`}
+      </div>
 
-          <div class="flex flex-col items-center gap-2 min-w-0 w-full">
-            ${avatarHtml}
-            <div class="min-w-0 w-full space-y-0.5">
-              <h3 class="font-serif font-bold text-sm sm:text-base text-stone-900 dark:text-white line-clamp-1">${escapeHtml(p.name || slug)}</h3>
-              <p class="text-xs font-semibold text-amber-700 dark:text-amber-400 truncate">@${escapeHtml(slug)}</p>
-            </div>
-            <p class="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2 leading-snug px-1">
-              ${escapeHtml(p.bio || 'Estante literária aberta para recomendações e leituras.')}
-            </p>
-            ${clubsBadgesHtml}
-            ${readingBadgeHtml}
-          </div>
-
-          <div class="w-full space-y-2 pt-1">
-            <div class="flex flex-wrap items-center justify-center gap-1.5">
-              <span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-semibold text-stone-700 dark:text-stone-200">
-                👥 ${followersCount} ${followersCount === 1 ? 'seg.' : 'segs.'}
-              </span>
-              <span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-semibold text-stone-700 dark:text-stone-200">
-                📚 ${bookCount} ${bookCount === 1 ? 'livro' : 'livros'}
-              </span>
-              ${lifeCount > 0
-                ? `<span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 text-[10px] font-semibold text-amber-800 dark:text-amber-200">🏛️ ${lifeCount} acervo</span>`
-                : ''}
-            </div>
-            <div class="flex items-center gap-1.5 w-full">
-              <span class="flex-1 py-1.5 rounded-xl text-xs font-bold transition ${
-                isActive
-                  ? 'bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950'
-                  : 'bg-stone-100 group-hover:bg-amber-500 text-stone-700 group-hover:text-stone-950 dark:bg-stone-700 dark:text-stone-200 dark:group-hover:bg-amber-500 dark:group-hover:text-stone-950'
-              }">
-                ${isActive ? '✓ Em Destaque' : 'Ver Estante'}
-              </span>
-              ${followCardBtnHtml}
-            </div>
-          </div>
+      <div class="flex flex-col items-center gap-2 min-w-0 w-full">
+        ${avatarHtml}
+        <div class="min-w-0 w-full space-y-0.5">
+          <h3 class="font-serif font-bold text-sm sm:text-base text-stone-900 dark:text-white line-clamp-1">${escapeHtml(p.name || slug)}</h3>
+          <p class="text-xs font-semibold text-amber-700 dark:text-amber-400 truncate">@${escapeHtml(slug)}</p>
         </div>
-      `;
-    }).join('');
+        <p class="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-2 leading-snug px-1">
+          ${escapeHtml(p.bio || 'Estante literária aberta para recomendações e leituras.')}
+        </p>
+        ${clubsBadgesHtml}
+        ${readingBadgeHtml}
+      </div>
+
+      <div class="w-full space-y-2 pt-1">
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-semibold text-stone-700 dark:text-stone-200">
+            👥 ${followersCount} ${followersCount === 1 ? 'seg.' : 'segs.'}
+          </span>
+          <span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-semibold text-stone-700 dark:text-stone-200">
+            📚 ${bookCount} ${bookCount === 1 ? 'livro' : 'livros'}
+          </span>
+          ${lifeCount > 0
+            ? `<span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 text-[10px] font-semibold text-amber-800 dark:text-amber-200">🏛️ ${lifeCount} acervo</span>`
+            : ''}
+        </div>
+        <div class="flex items-center gap-1.5 w-full">
+          <span class="flex-1 py-1.5 rounded-xl text-xs font-bold transition ${
+            isActive
+              ? 'bg-stone-900 text-white dark:bg-amber-500 dark:text-stone-950'
+              : 'bg-stone-100 group-hover:bg-amber-500 text-stone-700 group-hover:text-stone-950 dark:bg-stone-700 dark:text-stone-200 dark:group-hover:bg-amber-500 dark:group-hover:text-stone-950'
+          }">
+            ${isActive ? '✓ Em Destaque' : 'Ver Estante'}
+          </span>
+          ${followCardBtnHtml}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+  if (showUsersGrid) {
+    const communityAccounts = sortCommunityAccounts(filteredAccounts.filter((acc) => !isEditorialVitrine(acc)));
+    const editorialAccounts = filteredAccounts.filter((acc) => isEditorialVitrine(acc));
+    const cardCtx = { activeSlug, ownSlug, followingSet };
+    const communityCardsHtml = communityAccounts.map((acc) => renderProfileCardHtml(acc, cardCtx)).join('');
+    const editorialCardsHtml = editorialAccounts.map((acc) => renderProfileCardHtml(acc, cardCtx)).join('');
 
     const emptyUsersHtml = filteredAccounts.length === 0
       ? (platformSearchScope === 'following' && !qNorm && followingList.length === 0
-        ? `<div class="col-span-full rounded-2xl p-6 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-2 bg-stone-50/70 dark:bg-stone-800/40">
+        ? `<div class="rounded-2xl p-6 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-2 bg-stone-50/70 dark:bg-stone-800/40">
             <p class="text-sm font-semibold text-stone-700 dark:text-stone-200">Você ainda não segue nenhuma estante.</p>
             <p class="text-xs text-stone-500 dark:text-stone-400">Clique em "➕ Seguir" nos perfis da comunidade para acompanhar as leituras por aqui.</p>
             <button type="button" onclick="setPlatformSearchScope('all')"
@@ -5386,7 +5515,7 @@ function renderPublicProfilesDirectory() {
               Explorar todos os perfis
             </button>
           </div>`
-        : `<div class="col-span-full rounded-2xl p-6 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-2 bg-stone-50/70 dark:bg-stone-800/40">
+        : `<div class="rounded-2xl p-6 border border-dashed border-stone-300 dark:border-stone-700 text-center space-y-2 bg-stone-50/70 dark:bg-stone-800/40">
             <p class="text-sm font-semibold text-stone-700 dark:text-stone-200">Nenhuma pessoa encontrada para "${escapeHtml(platformSearchTerm.trim())}"</p>
             <p class="text-xs text-stone-500 dark:text-stone-400">Tente buscar outro nome, @usuario, livro ou assunto.</p>
             <button type="button" onclick="clearPlatformSearch()"
@@ -5411,9 +5540,50 @@ function renderPublicProfilesDirectory() {
         </button>
       `;
 
-    listEl.innerHTML = filteredAccounts.length > 0
-      ? profileCardsHtml + addProfileCardHtml
-      : emptyUsersHtml;
+    if (filteredAccounts.length === 0) {
+      listEl.innerHTML = emptyUsersHtml;
+    } else {
+      const showCommunityBlock = communityAccounts.length > 0 || !qNorm;
+      const communityBlockHtml = showCommunityBlock
+        ? `
+          <div id="community-profiles-block" class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs sm:text-sm font-bold text-stone-800 dark:text-stone-100 flex items-center gap-1.5">
+                <span>👥</span>
+                <span>Estantes da Comunidade</span>
+              </h3>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-800/60">
+                ${communityAccounts.length} ${communityAccounts.length === 1 ? 'leitor' : 'leitores'}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              ${communityCardsHtml}${addProfileCardHtml}
+            </div>
+          </div>
+        `
+        : '';
+
+      const editorialBlockHtml = editorialAccounts.length > 0
+        ? `
+          <div id="editorial-vitrines-block" class="space-y-3 ${showCommunityBlock ? 'pt-5 border-t border-stone-100 dark:border-stone-800' : ''}">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs sm:text-sm font-bold text-stone-800 dark:text-stone-100 flex items-center gap-1.5">
+                <span>🏛️</span>
+                <span>Vitrines Editoriais Oficiais</span>
+              </h3>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60">
+                ${editorialAccounts.length} ${editorialAccounts.length === 1 ? 'curadoria' : 'curadorias'}
+              </span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              ${editorialCardsHtml}
+            </div>
+          </div>
+        `
+        : '';
+
+      listEl.innerHTML = communityBlockHtml + editorialBlockHtml;
+    }
   }
 
   renderPlatformSearchResults(scopeAccounts, qNorm, filteredAccounts);
@@ -5609,6 +5779,7 @@ function renderPublicShelf() {
     return;
   }
 
+  syncPublicDirectoryPlacement();
   renderPublicProfilesDirectory();
   renderPublicProfile();
   renderReadingClubSection();
@@ -8037,15 +8208,12 @@ window.updateProfileAvatarPreview = function (url) {
   if (!img) return;
   const cleanUrl = safeUrl(url, '');
   const displayName = document.getElementById('cfg-name')?.value || appState?.profile?.name || 'Perfil';
+  const displayUsername = document.getElementById('cfg-username')?.value || appState?.profile?.username || '';
   img.dataset.fallbackApplied = '';
   img.onerror = function () {
-    handleAvatarError(this, displayName);
+    handleAvatarError(this, displayName, displayUsername);
   };
-  if (cleanUrl) {
-    img.src = cleanUrl;
-  } else {
-    handleAvatarError(img, displayName);
-  }
+  img.src = cleanUrl || buildCreativeAvatarDataUri(displayName, displayUsername);
 };
 
 window.handleAvatarFileUpload = function (event) {
