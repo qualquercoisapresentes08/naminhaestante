@@ -2008,6 +2008,7 @@ function sanitizeBook(book = {}) {
     rating: Math.max(0, Math.min(5, Number(book.rating) || 0)),
     progress: Math.max(0, Math.min(100, Number(book.progress) || 0)),
     superIndico: Boolean(book.superIndico),
+    bookTag: String(book.bookTag || '').trim().slice(0, 48),
     synopsis: String(book.synopsis || ''),
     review: String(book.review || ''),
     isbn: String(book.isbn || ''),
@@ -2015,15 +2016,27 @@ function sanitizeBook(book = {}) {
   };
 }
 
-function applySuperIndicoFlagToBooks(books = [], superIndicoIds = []) {
+function applySuperIndicoFlagToBooks(books = [], superIndicoIds = [], bookTags = {}) {
   const idSet = new Set(Array.isArray(superIndicoIds) ? superIndicoIds.map(String) : []);
+  const tagMap = bookTags && typeof bookTags === 'object' ? bookTags : {};
   return (Array.isArray(books) ? books : []).map((b) => {
     const clean = sanitizeBook(b);
-    if (idSet.has(String(clean.id))) {
+    const sid = String(clean.id || '');
+    if (idSet.has(sid)) {
       clean.superIndico = true;
+    }
+    if (tagMap[sid]) {
+      clean.bookTag = String(tagMap[sid]).trim().slice(0, 48);
     }
     return clean;
   });
+}
+
+function renderBookTagBadge(book, compact = false) {
+  const tag = String(book?.bookTag || '').trim();
+  if (!tag) return '';
+  const sizeCls = compact ? 'text-[11px] px-2.5 py-0.5' : 'text-xs px-2.5 py-1';
+  return `<span class="inline-flex items-center gap-1 ${sizeCls} rounded-full font-semibold bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200/80 dark:border-stone-700">🏷️ ${escapeHtml(tag)}</span>`;
 }
 
 function renderStars(rating, sizeClass = 'w-4 h-4') {
@@ -2146,7 +2159,7 @@ function loadAccountIntoWorkingState(account) {
   }
   appState.profile = { ...profile };
   appState.clubs = unpacked.clubs.map((c) => ({ ...c }));
-  appState.books = applySuperIndicoFlagToBooks(account.books || [], unpacked.superIndicoIds);
+  appState.books = applySuperIndicoFlagToBooks(account.books || [], unpacked.superIndicoIds, unpacked.bookTags);
   appState.activePublicUsername = profile.username;
   void ensurePresetLifeCatalogForAccount(account);
 }
@@ -2227,7 +2240,7 @@ function loadState() {
             passwordHash: acc.passwordHash || unpacked.passwordHash || '',
             profile: prof,
             clubs: unpacked.clubs,
-            books: applySuperIndicoFlagToBooks(acc.books || [], unpacked.superIndicoIds)
+            books: applySuperIndicoFlagToBooks(acc.books || [], unpacked.superIndicoIds, unpacked.bookTags)
           };
         });
       } else {
@@ -2245,7 +2258,7 @@ function loadState() {
       }
 
       // Garante que os perfis padrão da comunidade nunca sumam do diretório público
-      accounts = mergeDefaultCommunityAccounts(accounts);
+      accounts = mergeEditorialVitrinesIntoAccounts(mergeDefaultCommunityAccounts(accounts));
 
       const activeUsername = normalizeUsername(parsed.activePublicUsername || parsed.profile?.username) || accounts[0].profile.username;
       const activeAcc = accounts.find((a) => normalizeUsername(a.profile.username) === activeUsername) || accounts[0];
@@ -2402,6 +2415,123 @@ function isDemoAccount(accOrUserId) {
   return String(uid || '').startsWith('demo_');
 }
 
+const EDITORIAL_VITRINE_SLUGS = new Set([
+  'vitrine_atual',
+  'vitrine_kafka',
+  'vitrine_docente',
+  'vitrine_academica',
+  'vitrine_classicos'
+]);
+
+function isEditorialVitrine(accOrIdentifier) {
+  if (!accOrIdentifier) return false;
+  if (typeof accOrIdentifier === 'string') {
+    const clean = normalizeUsername(accOrIdentifier);
+    return String(accOrIdentifier).startsWith('vitrine_') || clean.startsWith('vitrine_') || EDITORIAL_VITRINE_SLUGS.has(clean);
+  }
+  const uid = String(accOrIdentifier.userId || accOrIdentifier.id || '');
+  const slug = normalizeUsername(accOrIdentifier.profile?.username || accOrIdentifier.username || '');
+  return uid.startsWith('vitrine_') || slug.startsWith('vitrine_') || EDITORIAL_VITRINE_SLUGS.has(slug);
+}
+
+function isAccountPubliclyVisibleInDirectory(acc) {
+  if (!acc || isDemoAccount(acc)) return false;
+  if (isEditorialVitrine(acc)) return true;
+  const booksCount = Array.isArray(acc.books) ? acc.books.length : 0;
+  const lifeCount = Array.isArray(acc.profile?.lifeCatalog) ? acc.profile.lifeCatalog.length : 0;
+  return booksCount > 0 || lifeCount > 0;
+}
+
+let editorialVitrinesCache = null;
+let editorialVitrinesPromise = null;
+
+function sanitizeEditorialVitrineAccount(rawAcc) {
+  if (!rawAcc || !rawAcc.profile?.username) return null;
+  const unpacked = unpackClubsAndAccountMeta(rawAcc.clubs || []);
+  const profile = sanitizeProfile(rawAcc.profile, {
+    following: unpacked.following,
+    readingSetup: unpacked.readingSetup,
+    blockedUsers: unpacked.blockedUsers,
+    commentsDisabled: unpacked.commentsDisabled,
+    lifeCatalog: unpacked.lifeCatalog,
+    lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+    readingClub: unpacked.readingClub
+  });
+  const slug = normalizeUsername(profile.username);
+  return {
+    userId: String(rawAcc.userId || `vitrine_${slug}`),
+    email: '',
+    password: '',
+    passwordHash: '',
+    profile,
+    clubs: unpacked.clubs || [],
+    books: applySuperIndicoFlagToBooks(rawAcc.books || [], unpacked.superIndicoIds, unpacked.bookTags)
+  };
+}
+
+function mergeEditorialVitrinesIntoAccounts(accounts = []) {
+  const list = Array.isArray(accounts) ? [...accounts] : [];
+  if (!Array.isArray(editorialVitrinesCache) || editorialVitrinesCache.length === 0) return list;
+
+  const existingBySlug = new Map();
+  list.forEach((acc, idx) => {
+    const slug = normalizeUsername(acc?.profile?.username);
+    if (slug) existingBySlug.set(slug, idx);
+  });
+
+  const toPrepend = [];
+  for (const vitrine of editorialVitrinesCache) {
+    const cleanVitrine = sanitizeEditorialVitrineAccount(vitrine);
+    if (!cleanVitrine) continue;
+    const slug = normalizeUsername(cleanVitrine.profile.username);
+    if (existingBySlug.has(slug)) {
+      const idx = existingBySlug.get(slug);
+      const current = list[idx];
+      // Preserva vitrine oficial se a entrada local estiver vazia ou for vitrine
+      if (isEditorialVitrine(current) && (!Array.isArray(current.books) || current.books.length === 0)) {
+        list[idx] = cleanVitrine;
+      }
+    } else {
+      toPrepend.push(cleanVitrine);
+    }
+  }
+  return [...toPrepend, ...list];
+}
+
+async function ensureEditorialVitrinesLoaded() {
+  if (Array.isArray(editorialVitrinesCache)) {
+    if (appState?.accounts) {
+      appState.accounts = mergeEditorialVitrinesIntoAccounts(appState.accounts);
+    }
+    return editorialVitrinesCache;
+  }
+  if (!editorialVitrinesPromise) {
+    editorialVitrinesPromise = (async () => {
+      try {
+        const res = await fetch('data/vitrines-editoriais.json?v=20261202vitrines');
+        if (!res.ok) return [];
+        const parsed = await res.json();
+        const rawList = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed?.vitrines) ? parsed.vitrines : []);
+        const cleanList = rawList.map(sanitizeEditorialVitrineAccount).filter(Boolean);
+        editorialVitrinesCache = cleanList;
+        return cleanList;
+      } catch (err) {
+        console.warn('Falha ao carregar vitrines editoriais:', err);
+        return [];
+      } finally {
+        editorialVitrinesPromise = null;
+      }
+    })();
+  }
+  const loaded = await editorialVitrinesPromise;
+  if (loaded.length > 0 && appState?.accounts) {
+    appState.accounts = mergeEditorialVitrinesIntoAccounts(appState.accounts);
+  }
+  return loaded;
+}
+
 async function fetchPublicProfiles(queryString = 'order=updated_at.asc') {
   const qs = queryString ? `${queryString}&` : '';
   try {
@@ -2429,6 +2559,13 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
       .filter((b) => b && b.superIndico && b.id)
       .map((b) => String(b.id))
   )];
+  const bookTags = {};
+  for (const b of (Array.isArray(books) ? books : [])) {
+    const tag = String(b?.bookTag || '').trim().slice(0, 48);
+    if (b?.id && tag) {
+      bookTags[String(b.id)] = tag;
+    }
+  }
   const meta = {
     _meta: 'nme_account_meta',
     following,
@@ -2436,6 +2573,7 @@ function packClubsWithAccountMeta(clubs = [], profile = {}, passwordHash = '', b
     ...(blockedUsers.length > 0 ? { blockedUsers } : {}),
     ...(commentsDisabled ? { commentsDisabled: true } : {}),
     ...(superIndicoIds.length > 0 ? { superIndicoIds } : {}),
+    ...(Object.keys(bookTags).length > 0 ? { bookTags } : {}),
     ...(lifeCatalog.length > 0 ? {
       lifeCatalog: lifeCatalog.map((b) => (b.coverUrl
         ? [b.title, b.author, b.genre, b.subgenre, b.year, b.coverUrl]
@@ -2455,6 +2593,7 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
   let blockedUsers = [];
   let commentsDisabled = false;
   let superIndicoIds = [];
+  let bookTags = {};
   let lifeCatalog = [];
   let lifeCatalogCustomized = false;
   let readingClub = null;
@@ -2477,6 +2616,12 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
       if (Array.isArray(item.superIndicoIds)) {
         superIndicoIds = [...new Set(item.superIndicoIds.map(String).filter(Boolean))];
       }
+      if (item.bookTags && typeof item.bookTags === 'object' && !Array.isArray(item.bookTags)) {
+        for (const [k, v] of Object.entries(item.bookTags)) {
+          const cleanTag = String(v || '').trim().slice(0, 48);
+          if (k && cleanTag) bookTags[String(k)] = cleanTag;
+        }
+      }
       if (Array.isArray(item.lifeCatalog)) {
         lifeCatalog = sanitizeLifeCatalog(item.lifeCatalog);
       }
@@ -2494,7 +2639,7 @@ function unpackClubsAndAccountMeta(rawClubs = []) {
     }
   }
 
-  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, lifeCatalog, lifeCatalogCustomized, readingClub, passwordHash };
+  return { clubs, following, readingSetup, blockedUsers, commentsDisabled, superIndicoIds, bookTags, lifeCatalog, lifeCatalogCustomized, readingClub, passwordHash };
 }
 
 function mergePresetLifeCovers(existingList = [], presetItems = []) {
@@ -2953,7 +3098,7 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
         const unpacked = unpackClubsAndAccountMeta(p.clubs);
         const existingLocal = findLocalAccountById(p.id);
         const rawUserBooks = booksRows.filter((b) => b.user_id === p.id).map(fromDbBook);
-        const userBooks = applySuperIndicoFlagToBooks(rawUserBooks, unpacked.superIndicoIds);
+        const userBooks = applySuperIndicoFlagToBooks(rawUserBooks, unpacked.superIndicoIds, unpacked.bookTags);
         return {
           userId: p.id,
           email: existingLocal?.email || '',
@@ -2970,7 +3115,8 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
             blockedUsers: unpacked.blockedUsers,
             commentsDisabled: unpacked.commentsDisabled,
             lifeCatalog: unpacked.lifeCatalog,
-            lifeCatalogCustomized: unpacked.lifeCatalogCustomized
+            lifeCatalogCustomized: unpacked.lifeCatalogCustomized,
+            readingClub: unpacked.readingClub
           }),
           clubs: unpacked.clubs,
           books: userBooks
@@ -2994,15 +3140,19 @@ window.pullFromSupabase = async function ({ silent = false, targetUsername = nul
         });
       }
 
-      // Mantém os perfis padrão da comunidade disponíveis na listagem caso não estejam no banco
-      const mergedAccounts = mergeDefaultCommunityAccounts([...dbAccounts, ...localOnlyOwnAccounts]);
+      // Mantém as vitrines editoriais e os perfis padrão da comunidade disponíveis sem sobrescrever contas reais
+      const mergedAccounts = mergeEditorialVitrinesIntoAccounts(
+        mergeDefaultCommunityAccounts([...dbAccounts, ...localOnlyOwnAccounts])
+      );
 
       appState.accounts = mergedAccounts;
 
       const selectedAcc =
         (desiredUser && mergedAccounts.find((a) => normalizeUsername(a.profile.username) === desiredUser)) ||
         (desiredUser && getOrCreatePresetShowcaseAccount(desiredUser)) ||
-        mergedAccounts.find((a) => !String(a.userId || '').startsWith('demo_')) ||
+        mergedAccounts.find((a) => normalizeUsername(a.profile?.username) === 'vitrine_atual') ||
+        mergedAccounts.find((a) => isAccountPubliclyVisibleInDirectory(a)) ||
+        mergedAccounts.find((a) => !isDemoAccount(a)) ||
         mergedAccounts[0];
 
       loadAccountIntoWorkingState(selectedAcc);
@@ -3301,7 +3451,8 @@ async function handleOAuthCallbackFromUrl() {
     ).catch(() => []);
     const loadedBooks = applySuperIndicoFlagToBooks(
       (Array.isArray(remoteBooks) ? remoteBooks : []).map(fromDbBook).map(sanitizeBook),
-      rowMeta?.superIndicoIds
+      rowMeta?.superIndicoIds,
+      rowMeta?.bookTags
     );
 
     const ownerAccount = {
@@ -3529,7 +3680,7 @@ window.handleAuthLogin = async function (event) {
       const rawLoadedBooks = Array.isArray(books) && books.length > 0
         ? books.map(fromDbBook).map(sanitizeBook)
         : (localAcc?.books || []).map(sanitizeBook);
-      const loadedBooks = applySuperIndicoFlagToBooks(rawLoadedBooks, rowMeta?.superIndicoIds);
+      const loadedBooks = applySuperIndicoFlagToBooks(rawLoadedBooks, rowMeta?.superIndicoIds, rowMeta?.bookTags);
 
       const ownerAccount = {
         userId,
@@ -3881,6 +4032,7 @@ function getRequestedUsernameFromUrl() {
       if (
         lower &&
         lower !== 'index.html' &&
+        lower !== 'shelf-template.html' &&
         lower !== 'dashboard' &&
         lower !== 'dashboard.html' &&
         lower !== 'api' &&
@@ -3904,6 +4056,17 @@ function getRequestedUsernameFromUrl() {
 async function loadPublicShelfByUsername(username) {
   const clean = normalizeUsername(username);
   if (!clean) return;
+
+  if (isEditorialVitrine(clean)) {
+    await ensureEditorialVitrinesLoaded();
+    const vitrineAcc = findLocalAccountByUsername(clean);
+    if (vitrineAcc) {
+      loadAccountIntoWorkingState(vitrineAcc);
+      saveState();
+      renderAll();
+      return;
+    }
+  }
 
   if (isSupabaseConfigured()) {
     await pullFromSupabase({ silent: true, targetUsername: clean });
@@ -4330,9 +4493,14 @@ function renderPublicProfile() {
   const badgeEl = document.getElementById('profile-username-badge');
   const bioEl = document.getElementById('profile-bio');
   const activeOwnerAcc = findLocalAccountByUsername(cleanUser);
+  const isVitrine = isEditorialVitrine(activeOwnerAcc || cleanUser);
+  const editorialBadgeEl = document.getElementById('profile-editorial-badge');
+  if (editorialBadgeEl) {
+    editorialBadgeEl.classList.toggle('hidden', !isVitrine);
+  }
   const demoNoticeEl = document.getElementById('profile-demo-notice');
   if (demoNoticeEl) {
-    demoNoticeEl.classList.toggle('hidden', !isDemoAccount(activeOwnerAcc));
+    demoNoticeEl.classList.toggle('hidden', isVitrine || !isDemoAccount(activeOwnerAcc));
   }
   if (routeEl) routeEl.textContent = isPrettyRoutesEnvironment() ? `/${cleanUser}` : `/?u=${cleanUser}`;
   if (nameEl) nameEl.textContent = p.name || 'Leitor(a)';
@@ -4507,6 +4675,7 @@ function getBookSearchableText(book) {
   return normalizeSearchText([
     book.title,
     book.author,
+    book.bookTag,
     book.synopsis,
     book.review,
     book.isbn,
@@ -5050,6 +5219,11 @@ function renderPublicProfilesDirectory() {
   const comments = appState?.comments || [];
   const activeSlug = normalizeUsername(appState?.profile?.username);
   const ownSlug = authSession?.userId ? normalizeUsername(authSession.username) : '';
+  const visibleAccounts = accounts.filter((acc) => {
+    const slug = normalizeUsername(acc?.profile?.username);
+    if (ownSlug && slug === ownSlug) return true;
+    return isAccountPubliclyVisibleInDirectory(acc);
+  });
   const followingList = getActiveFollowingList();
   const followingSet = new Set(followingList);
   const qNorm = normalizeSearchText(platformSearchTerm);
@@ -5058,14 +5232,14 @@ function renderPublicProfilesDirectory() {
   const topFollowingCountEl = document.getElementById('top-following-count-badge');
   const tabFollowingCountEl = document.getElementById('platform-following-tab-count');
   if (topCommunityCountEl) {
-    topCommunityCountEl.textContent = `${accounts.length} ${accounts.length === 1 ? 'perfil' : 'perfis'}`;
+    topCommunityCountEl.textContent = `${visibleAccounts.length} ${visibleAccounts.length === 1 ? 'estante' : 'estantes'}`;
   }
   if (topFollowingCountEl) topFollowingCountEl.textContent = String(followingList.length);
   if (tabFollowingCountEl) tabFollowingCountEl.textContent = String(followingList.length);
 
   const scopeAccounts = platformSearchScope === 'following'
-    ? accounts.filter((acc) => followingSet.has(normalizeUsername(acc.profile?.username)))
-    : accounts;
+    ? visibleAccounts.filter((acc) => followingSet.has(normalizeUsername(acc.profile?.username)))
+    : visibleAccounts;
 
   const filteredAccounts = qNorm
     ? scopeAccounts.filter((acc) => getAccountSearchableText(acc, comments).includes(qNorm))
@@ -5076,8 +5250,8 @@ function renderPublicProfilesDirectory() {
       countEl.textContent = `${filteredAccounts.length} seguido(s)`;
     } else {
       countEl.textContent = qNorm
-        ? `${filteredAccounts.length} de ${accounts.length} ${accounts.length === 1 ? 'perfil' : 'perfis'}`
-        : `${accounts.length} ${accounts.length === 1 ? 'perfil ativo' : 'perfis ativos'}`;
+        ? `${filteredAccounts.length} de ${visibleAccounts.length} ${visibleAccounts.length === 1 ? 'estante' : 'estantes'}`
+        : `${visibleAccounts.length} ${visibleAccounts.length === 1 ? 'estante ativa' : 'estantes ativas'}`;
     }
   }
 
@@ -5088,6 +5262,7 @@ function renderPublicProfilesDirectory() {
     const profileCardsHtml = filteredAccounts.map((acc) => {
       const p = acc.profile || {};
       const slug = normalizeUsername(p.username) || 'oseunome';
+      const isVitrine = isEditorialVitrine(acc);
       const isActive = slug === activeSlug;
       const isOwnCard = Boolean(ownSlug && slug === ownSlug);
       const isFollowing = followingSet.has(slug);
@@ -5095,6 +5270,7 @@ function renderPublicProfilesDirectory() {
       const books = Array.isArray(acc.books) ? acc.books : [];
       const clubs = Array.isArray(acc.clubs) ? acc.clubs : [];
       const bookCount = books.length;
+      const lifeCount = Array.isArray(p.lifeCatalog) ? p.lifeCatalog.length : 0;
       const currentReading = books.find((b) => b.shelf === 'reading');
       const avatarSrc = safeUrl(p.avatarUrl, '');
       const initials = escapeHtml(
@@ -5150,12 +5326,14 @@ function renderPublicProfilesDirectory() {
               : 'bg-paper-50 hover:bg-white dark:bg-stone-800/60 dark:hover:bg-stone-800 border-stone-200/80 dark:border-stone-700/80 hover:shadow-soft'
           }">
           <div class="w-full flex justify-between items-center gap-1 min-h-[1.25rem]">
-            ${isDemoAccount(acc)
-              ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200">Exemplo</span>'
-              : '<span></span>'}
+            ${isVitrine
+              ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-200 border border-amber-200/80 dark:border-amber-800/60">🏛️ Vitrine Editorial</span>'
+              : (isDemoAccount(acc)
+                ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/80 dark:bg-stone-700 text-stone-700 dark:text-stone-200">Exemplo</span>'
+                : '<span></span>')}
             ${isActive
               ? '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-stone-950">✓ Estante Ativa</span>'
-              : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/70 dark:bg-stone-700/70 text-stone-600 dark:text-stone-300 opacity-85 group-hover:opacity-100">Perfil</span>'}
+              : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-stone-200/70 dark:bg-stone-700/70 text-stone-600 dark:text-stone-300 opacity-85 group-hover:opacity-100">${isVitrine ? 'Curadoria' : 'Perfil'}</span>`}
           </div>
 
           <div class="flex flex-col items-center gap-2 min-w-0 w-full">
@@ -5179,6 +5357,9 @@ function renderPublicProfilesDirectory() {
               <span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 border border-paper-200 dark:border-stone-700 text-[10px] font-semibold text-stone-700 dark:text-stone-200">
                 📚 ${bookCount} ${bookCount === 1 ? 'livro' : 'livros'}
               </span>
+              ${lifeCount > 0
+                ? `<span class="inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/50 text-[10px] font-semibold text-amber-800 dark:text-amber-200">🏛️ ${lifeCount} acervo</span>`
+                : ''}
             </div>
             <div class="flex items-center gap-1.5 w-full">
               <span class="flex-1 py-1.5 rounded-xl text-xs font-bold transition ${
@@ -5779,6 +5960,7 @@ function renderReadingCards(books) {
                   Leitura em Andamento
                 </span>
                 ${book.superIndico ? '<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 shadow-xs">🏆 Super Indico</span>' : ''}
+                ${renderBookTagBadge(book)}
                 <span class="text-xs font-semibold text-stone-500 dark:text-stone-400">${progress}% concluído</span>
               </div>
 
@@ -5865,6 +6047,7 @@ function renderGridCards(containerId, books, shelfType) {
 
               <div class="pt-2 flex flex-wrap items-center gap-1.5">
                 ${book.superIndico ? '<span class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 shadow-2xs">🏆 Super Indico</span>' : ''}
+                ${renderBookTagBadge(book, true)}
                 ${shelfType === 'read' && Number(book.rating) > 0
                   ? renderStars(book.rating, 'w-4 h-4')
                   : (shelfType === 'wishlist'
@@ -5957,6 +6140,10 @@ window.openBookModal = function (bookId) {
   const metaItems = [];
   if (book.superIndico) {
     metaItems.push('<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-stone-950 text-xs font-bold shadow-2xs">🏆 Super Indico</span>');
+  }
+  const tagBadge = renderBookTagBadge(book);
+  if (tagBadge) {
+    metaItems.push(tagBadge);
   }
   if (Number(book.rating) > 0) {
     metaItems.push(`<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-xs font-semibold">${renderStars(book.rating, 'w-3.5 h-3.5')} (${book.rating}/5)</span>`);
@@ -6115,6 +6302,7 @@ async function addBookToOwnWishlist(srcBook) {
     synopsis: srcBook.synopsis || srcBook.description || '',
     review: '',
     isbn: srcBook.isbn || '',
+    bookTag: srcBook.bookTag || '',
     createdAt: new Date().toISOString()
   });
 
@@ -7305,6 +7493,8 @@ window.resetBookForm = function () {
   form.reset();
   document.getElementById('book-id').value = '';
   document.getElementById('book-isbn').value = '';
+  const tagEl = document.getElementById('book-tag');
+  if (tagEl) tagEl.value = '';
   document.getElementById('book-progress').value = 50;
   document.getElementById('book-progress-value').textContent = '50%';
   const superEl = document.getElementById('book-super-indico');
@@ -7330,12 +7520,14 @@ window.handleSaveBook = async function (event) {
   if (!title || !author) return;
 
   const rawCoverUrl = document.getElementById('book-cover').value.trim();
+  const rawBookTag = String(document.getElementById('book-tag')?.value || '').trim().slice(0, 48);
   const rawSynopsis = document.getElementById('book-synopsis').value.trim();
   const rawReview = document.getElementById('book-review').value.trim();
 
   const bookSecurityErr =
     findProhibitedContentReason(title, { blockAnyUrl: true }) ||
     findProhibitedContentReason(author, { blockAnyUrl: true }) ||
+    findProhibitedContentReason(rawBookTag, { blockAnyUrl: true }) ||
     findProhibitedContentReason(rawSynopsis) ||
     findProhibitedContentReason(rawReview);
   if (bookSecurityErr) {
@@ -7365,6 +7557,7 @@ window.handleSaveBook = async function (event) {
     synopsis: rawSynopsis,
     review: rawReview,
     isbn: document.getElementById('book-isbn').value.trim(),
+    bookTag: rawBookTag,
     superIndico: Boolean(document.getElementById('book-super-indico')?.checked),
     createdAt: new Date().toISOString()
   });
@@ -7416,9 +7609,10 @@ function renderAdminCatalog() {
             ${renderBookCoverImgAttrs(book)}
             class="w-12 h-18 aspect-[2/3] rounded-lg object-cover shadow-sm shrink-0 bg-stone-200 dark:bg-stone-800" />
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <h4 class="font-bold text-sm sm:text-base text-stone-900 dark:text-white truncate">${escapeHtml(book.title)}</h4>
               ${isSuper ? '<span class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-300/90 text-stone-950 text-[10px] font-bold">🏆 Super Indico</span>' : ''}
+              ${renderBookTagBadge(book, true)}
             </div>
             <p class="text-xs text-stone-500 dark:text-stone-400 truncate">${escapeHtml(book.author)}</p>
             <div class="mt-1 flex items-center gap-2">
@@ -7502,6 +7696,8 @@ window.editBook = function (bookId) {
   document.getElementById('book-progress-value').textContent = `${book.progress ?? 50}%`;
   document.getElementById('book-synopsis').value = book.synopsis || '';
   document.getElementById('book-review').value = book.review || '';
+  const tagEl = document.getElementById('book-tag');
+  if (tagEl) tagEl.value = book.bookTag || '';
   const superEl = document.getElementById('book-super-indico');
   if (superEl) superEl.checked = Boolean(book.superIndico);
 
@@ -8340,7 +8536,7 @@ function hydrateFromSsrData() {
 
   const unpacked = unpackClubsAndAccountMeta(ssr.profile.clubs);
   const rawBooks = Array.isArray(ssr.books) ? ssr.books.map(fromDbBook).map(sanitizeBook) : [];
-  const hydratedBooks = applySuperIndicoFlagToBooks(rawBooks, unpacked.superIndicoIds);
+  const hydratedBooks = applySuperIndicoFlagToBooks(rawBooks, unpacked.superIndicoIds, unpacked.bookTags);
   const hydratedProfile = sanitizeProfile({
     name: ssr.profile.name,
     username: ssr.profile.username,
@@ -8415,10 +8611,21 @@ async function initApp() {
   const ssrUsername = !onDashboard ? hydrateFromSsrData() : '';
   const requestedUser = getRequestedUsernameFromUrl() || ssrUsername;
 
-  if (requestedUser && !onDashboard && !ssrUsername && !isSupabaseConfigured()) {
-    const localAcc = findLocalAccountByUsername(requestedUser) || getOrCreatePresetShowcaseAccount(requestedUser);
-    if (localAcc) {
+  if (!onDashboard) {
+    await ensureEditorialVitrinesLoaded();
+  }
+
+  if (requestedUser && !onDashboard && !ssrUsername) {
+    const cleanReq = normalizeUsername(requestedUser);
+    const localAcc = findLocalAccountByUsername(cleanReq) || getOrCreatePresetShowcaseAccount(cleanReq);
+    if (localAcc && (!isSupabaseConfigured() || isEditorialVitrine(localAcc) || Boolean(PRESET_LIFE_CATALOG_FILES[cleanReq]))) {
       loadAccountIntoWorkingState(localAcc);
+    }
+  } else if (!requestedUser && !onDashboard && !ssrUsername) {
+    const activeAcc = findLocalAccountByUsername(appState.activePublicUsername);
+    const vitrineAtual = findLocalAccountByUsername('vitrine_atual');
+    if (vitrineAtual && (!activeAcc || isDemoAccount(activeAcc) || ((activeAcc.books || []).length === 0 && !isEditorialVitrine(activeAcc)))) {
+      loadAccountIntoWorkingState(vitrineAtual);
     }
   }
 

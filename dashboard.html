@@ -500,6 +500,21 @@
                     </span>
                   </div>
                 </label>
+
+                <div>
+                  <label for="book-tag" class="block text-xs font-semibold text-stone-600 dark:text-stone-300 mb-1">Etiqueta / Disciplina (opcional)</label>
+                  <input id="book-tag" type="text" list="book-tag-suggestions" maxlength="48" placeholder="Ex: Leitura Obrigatória, Acadêmico, Clássico..."
+                    class="w-full px-3.5 py-2 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-200 dark:border-stone-700 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40" />
+                  <datalist id="book-tag-suggestions">
+                    <option value="Leitura Obrigatória"></option>
+                    <option value="Bibliografia Complementar"></option>
+                    <option value="Formação Docente"></option>
+                    <option value="Acadêmico"></option>
+                    <option value="Literatura Atual"></option>
+                    <option value="Clássico"></option>
+                    <option value="Universo de Autor"></option>
+                  </datalist>
+                </div>
               </div>
             </div>
 
@@ -1021,6 +1036,6 @@
   </div>
 
   <!-- Lógica da Aplicação -->
-  <script src="app.js?v=20261202club"></script>
+  <script src="app.js?v=20261202vitrines"></script>
 </body>
 </html>

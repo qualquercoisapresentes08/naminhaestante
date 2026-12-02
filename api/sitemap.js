@@ -48,14 +48,27 @@ module.exports = async function handler(req, res) {
     }
   } catch (_) {}
 
-  const urls = [
-    `<url><loc>${escapeXml(origin)}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`
+  const EDITORIAL_VITRINE_SLUGS = [
+    'vitrine_atual',
+    'vitrine_kafka',
+    'vitrine_docente',
+    'vitrine_academica',
+    'vitrine_classicos'
   ];
 
-  const seen = new Set();
+  const urls = [
+    `<url><loc>${escapeXml(origin)}/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>`,
+    ...EDITORIAL_VITRINE_SLUGS.map(
+      (vSlug) => `<url><loc>${escapeXml(`${origin}/${vSlug}`)}</loc><changefreq>weekly</changefreq><priority>0.9</priority></url>`
+    )
+  ];
+
+  const seen = new Set(EDITORIAL_VITRINE_SLUGS);
   for (const row of profiles) {
+    if (String(row.id || '').startsWith('demo_')) continue;
     const slug = normalizeUsername(row.username);
     if (!slug || seen.has(slug)) continue;
+    if (['leitoracriativa', 'marileituras', 'lucas.books', 'biaentrepaginas'].includes(slug)) continue;
     seen.add(slug);
     const lastmod = row.updated_at ? new Date(row.updated_at).toISOString().split('T')[0] : '';
     urls.push(

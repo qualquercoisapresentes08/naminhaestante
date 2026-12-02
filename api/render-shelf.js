@@ -102,6 +102,7 @@ function buildAmazonBookUrl(book) {
 function extractAccountMeta(rawClubs) {
   const arr = Array.isArray(rawClubs) ? rawClubs : [];
   let superIndicoIds = [];
+  let bookTags = {};
   let lifeCatalogCount = 0;
   let lifeCatalogCustomized = false;
   let readingClub = null;
@@ -110,6 +111,9 @@ function extractAccountMeta(rawClubs) {
     if (item && item._meta === META_CLUB_KEY) {
       if (Array.isArray(item.superIndicoIds)) {
         superIndicoIds = item.superIndicoIds.map((id) => String(id));
+      }
+      if (item.bookTags && typeof item.bookTags === 'object' && !Array.isArray(item.bookTags)) {
+        bookTags = item.bookTags;
       }
       if (Array.isArray(item.lifeCatalog)) {
         lifeCatalogCount = item.lifeCatalog.length;
@@ -126,7 +130,23 @@ function extractAccountMeta(rawClubs) {
       visibleClubs.push(item);
     }
   }
-  return { superIndicoIds, lifeCatalogCount, lifeCatalogCustomized, readingClub, visibleClubs };
+  return { superIndicoIds, bookTags, lifeCatalogCount, lifeCatalogCustomized, readingClub, visibleClubs };
+}
+
+function loadEditorialVitrines() {
+  const candidates = [
+    path.join(process.cwd(), 'data', 'vitrines-editoriais.json'),
+    path.join(__dirname, '..', 'data', 'vitrines-editoriais.json')
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch (_) {}
+  }
+  return [];
 }
 
 function loadPresetLifeCatalogCount(cleanUser) {
@@ -148,6 +168,8 @@ function loadPresetLifeCatalogCount(cleanUser) {
 
 function loadTemplateHtml() {
   const candidates = [
+    path.join(process.cwd(), 'shelf-template.html'),
+    path.join(__dirname, '..', 'shelf-template.html'),
     path.join(process.cwd(), 'index.html'),
     path.join(__dirname, '..', 'index.html')
   ];
@@ -189,7 +211,33 @@ async function fetchPublicProfileRow(filterQuery) {
 }
 
 async function fetchShelfData(targetUsername) {
-  const cleanUser = normalizeUsername(targetUsername) || 'leitoracriativa';
+  const cleanUser = normalizeUsername(targetUsername) || 'vitrine_atual';
+  const vitrines = loadEditorialVitrines();
+  const matchedVitrine = vitrines.find((v) => normalizeUsername(v.profile?.username || v.userId) === cleanUser);
+  if (matchedVitrine) {
+    const vProfile = matchedVitrine.profile || {};
+    const vBooks = (matchedVitrine.books || []).map((b) => ({
+      ...b,
+      cover_url: b.coverUrl || b.cover_url || ''
+    }));
+    return {
+      found: true,
+      profile: {
+        id: matchedVitrine.userId || cleanUser,
+        name: vProfile.name || cleanUser,
+        username: normalizeUsername(vProfile.username || cleanUser),
+        bio: vProfile.bio || '',
+        avatar_url: vProfile.avatarUrl || '',
+        instagram_url: vProfile.instagramUrl || '',
+        clubs: matchedVitrine.clubs || []
+      },
+      books: vBooks,
+      comments: [],
+      superIndicoIds: vBooks.filter((b) => b.superIndico).map((b) => String(b.id)),
+      lifeCount: 0
+    };
+  }
+
   let profile = await fetchPublicProfileRow(`username=eq.${encodeURIComponent(cleanUser)}`);
   if (!profile && !targetUsername) {
     profile = await fetchPublicProfileRow('order=updated_at.asc');
@@ -238,7 +286,8 @@ async function fetchShelfData(targetUsername) {
   );
   const books = (Array.isArray(rawBooks) ? rawBooks : []).map((b) => ({
     ...b,
-    superIndico: superSet.has(String(b.id))
+    superIndico: superSet.has(String(b.id)),
+    bookTag: meta.bookTags[String(b.id)] || b.bookTag || ''
   }));
 
   let comments = [];
@@ -359,6 +408,10 @@ function renderSsrBookCards(books, shelfType) {
     const cover = escapeHtml(safeHref(b.cover_url || b.coverUrl, DEFAULT_OG_IMAGE));
     const amazonHref = escapeHtml(buildAmazonBookUrl(b));
     const isSuper = Boolean(b.superIndico);
+    const bookTag = String(b.bookTag || '').trim();
+    const tagBadgeHtml = bookTag
+      ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border border-stone-200/80 dark:border-stone-700">🏷️ ${escapeHtml(bookTag)}</span>`
+      : '';
 
     if (shelfType === 'reading') {
       return `
@@ -369,6 +422,7 @@ function renderSsrBookCards(books, shelfType) {
               <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <span class="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">Leitura em Andamento</span>
                 ${isSuper ? '<span class="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-400 text-stone-950">🏆 Super Indico</span>' : ''}
+                ${tagBadgeHtml}
               </div>
               <h3 class="font-serif text-2xl sm:text-3xl font-bold text-stone-900 dark:text-white">${title}</h3>
               <p class="text-sm font-medium text-stone-500">${author}</p>
@@ -386,7 +440,7 @@ function renderSsrBookCards(books, shelfType) {
           <div class="min-w-0">
             <h3 class="font-serif font-bold text-lg text-stone-900 dark:text-white line-clamp-2">${title}</h3>
             <p class="text-xs sm:text-sm text-stone-500 truncate">${author}</p>
-            ${isSuper ? '<span class="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-400 text-stone-950">🏆 Super Indico</span>' : ''}
+            ${(isSuper || tagBadgeHtml) ? `<div class="mt-1.5 flex flex-wrap items-center gap-1">${isSuper ? '<span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-400 text-stone-950">🏆 Super Indico</span>' : ''}${tagBadgeHtml}</div>` : ''}
             ${Number(b.rating) > 0 ? `<p class="text-xs font-semibold text-amber-600 mt-1">${'⭐'.repeat(Math.min(5, Number(b.rating)))} (${Number(b.rating)}/5)</p>` : ''}
           </div>
         </div>
@@ -398,7 +452,7 @@ function renderSsrBookCards(books, shelfType) {
 
 function renderShelfHtml(template, shelfData, origin, requestedParam) {
   const { profile, books, comments } = shelfData;
-  const cleanUser = normalizeUsername(profile.username) || 'leitoracriativa';
+  const cleanUser = normalizeUsername(profile.username) || 'vitrine_atual';
   const curatorName = profile.name || `@${cleanUser}`;
   const pageTitle = `${curatorName} (@${cleanUser}) — Estante de Livros | Na Minha Estante`;
   const bookCount = (books || []).length;
@@ -480,6 +534,12 @@ function renderShelfHtml(template, shelfData, origin, requestedParam) {
       '$1'
     );
   }
+  if (String(profile.id || '').startsWith('vitrine_') || cleanUser.startsWith('vitrine_')) {
+    html = html.replace(
+      /(<div id="profile-editorial-badge" class=")hidden\s+/i,
+      '$1'
+    );
+  }
 
   html = html.replace(
     '<div id="reading-books-container" class="space-y-4"></div>',
@@ -529,7 +589,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
 
   if (!shelfData) {
-    const fallbackData = await fetchShelfData('leitoracriativa');
+    const fallbackData = await fetchShelfData('vitrine_atual');
     res.status(200).send(renderShelfHtml(template, fallbackData, origin, requestedSlug));
     return;
   }
@@ -543,5 +603,6 @@ module.exports._internals = {
   chooseOgImage,
   buildJsonLd,
   renderShelfHtml,
-  extractAccountMeta
+  extractAccountMeta,
+  loadEditorialVitrines
 };

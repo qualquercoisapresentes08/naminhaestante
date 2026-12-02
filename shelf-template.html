@@ -198,7 +198,7 @@
               <span>🌐</span>
               <span>Comunidade Na Minha Estante</span>
             </span>
-            <span id="top-community-count-badge" class="hidden">0 perfis</span>
+            <span id="top-community-count-badge" class="hidden">—</span>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -311,7 +311,15 @@
       <div id="active-profile-card" class="scroll-mt-24 relative overflow-hidden rounded-3xl bg-white dark:bg-stone-900 border border-stone-200/80 dark:border-stone-800 shadow-soft p-6 sm:p-8 transition-all duration-500">
         <div class="absolute top-0 right-0 w-64 h-64 bg-gradient-to-bl from-amber-100/70 via-transparent to-transparent dark:from-amber-900/20 pointer-events-none"></div>
 
-        <!-- Selo explícito quando o perfil exibido é demonstração -->
+        <!-- Selo explícito quando o perfil exibido é Vitrine Editorial ou demonstração -->
+        <div id="profile-editorial-badge" class="hidden relative mb-5 rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100">
+          <span>🏛️ <strong>Vitrine Editorial Oficial</strong> — Curadoria temática da plataforma Na Minha Estante.</span>
+          <button type="button" onclick="openAuthModal('signup')"
+            class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 font-bold text-[11px] transition shrink-0">
+            Criar minha estante
+          </button>
+        </div>
+
         <div id="profile-demo-notice" class="hidden relative mb-5 rounded-2xl bg-stone-100/90 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 dark:text-stone-300">
           <span>✨ <strong>Estante de demonstração (exemplo ilustrativo).</strong> Crie sua vitrine gratuita para publicar suas indicações reais.</span>
           <button type="button" onclick="openAuthModal('signup')"
@@ -551,9 +559,9 @@
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-stone-600 dark:text-stone-300 flex items-center gap-1.5">
               <i data-lucide="users" class="w-4 h-4 text-amber-600 dark:text-amber-400"></i>
-              <span>Comunidade &amp; Pessoas Cadastradas</span>
+              <span>Vitrines Editoriais &amp; Estantes da Comunidade</span>
             </h2>
-            <span id="public-profiles-count" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">0 perfis</span>
+            <span id="public-profiles-count" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-paper-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300">Vitrines &amp; Comunidade</span>
           </div>
 
           <button type="button" onclick="openAuthModal('signup')"
@@ -926,6 +934,6 @@
 
   <!-- SSR:STATE -->
   <!-- Lógica da Aplicação -->
-  <script src="app.js?v=20261202club"></script>
+  <script src="app.js?v=20261202vitrines"></script>
 </body>
 </html>
